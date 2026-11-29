@@ -381,6 +381,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	// 运行时行为）。放在恢复任务运行时之前，保证恢复的任务看到的是最终 plan。
 	s.applyResourcePlan()
 	s.restoreTaskRuntimes()
+	s.startPeakValleyScheduler(ctx)
 	go s.reconcileConcurrency()
 	s.startTaskArchiveWorker()
 	// 让特权安装助手跟上主程序版本：它装在 root 拥有的 /usr/local/bin，
@@ -413,7 +414,7 @@ func (s *Server) restoreTaskRuntimes() {
 		if n, _ := t.Store.ResetRunningIntents(); n > 0 {
 			log.Printf("[engine] task %s 重置 %d 个残留 running 意图为 open", t.ID, n)
 		}
-		if lifecycle.Paused {
+		if lifecycle.Paused || lifecycle.PeakHold {
 			s.engine.Pause(t.ID, agent.AbortPausedOnReload)
 		}
 		// 任务级超时:为每个未终态、带 timeout 的任务起 deadline 协调器,独立于 planner/worker
@@ -422,6 +423,8 @@ func (s *Server) restoreTaskRuntimes() {
 			s.engine.startDeadlineCoordinator(s.ctx, t)
 		}
 	}
+	// #99：重启后自动恢复运行中任务（auto_resume_on_restart，默认 true）。
+	s.autoResumeRunningTasks()
 	// Restore every task that had already been admitted before shutdown. Starting
 	// only the active UI task left other non-queued tasks counted as concurrency
 	// occupants without live loops, which could permanently block the persistent
@@ -1173,6 +1176,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/agents/{key}/llm-effort-overrides", s.pgAgentEffortOverrides)
 	mux.HandleFunc("PUT /api/agents/{key}/llm-effort-overrides/{profile_id}", s.pgSaveAgentEffortOverride)
 	mux.HandleFunc("DELETE /api/agents/{key}/llm-effort-overrides/{profile_id}", s.pgDeleteAgentEffortOverride)
+	mux.HandleFunc("GET /api/agents/{key}/llm-prompt-overrides", s.pgAgentPromptOverrides)
+	mux.HandleFunc("PUT /api/agents/{key}/llm-prompt-overrides/{profile_id}", s.pgSaveAgentPromptOverride)
+	mux.HandleFunc("DELETE /api/agents/{key}/llm-prompt-overrides/{profile_id}", s.pgDeleteAgentPromptOverride)
 	mux.HandleFunc("GET /api/agents/{key}/llm-route", s.pgAgentLLMRoute)
 	mux.HandleFunc("GET /api/agents/{key}/visibility", s.pgGetAgentVisibility)
 	mux.HandleFunc("PUT /api/agents/{key}/visibility", s.pgSetAgentVisibility)
@@ -1269,6 +1275,10 @@ func (s *Server) Handler() http.Handler {
 	api := securityHeaders(limitRequestBody(s.requireAuth(mux)))
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
+	// Register the exact /api path too: otherwise ServeMux answers it with a
+	// 301 to /api/ (a cacheable redirect that also turns POST into GET), or the
+	// frontend shell swallows it.
+	root.Handle("/api", api)
 	root.Handle("/", s.webuiHandler())
 	return root
 }
@@ -1282,9 +1292,10 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "status": "ok"})
 }
 
-// version 是鉴权的版本查询（更新卡轮询换装完成用）。
+// version 是鉴权的版本查询（更新卡轮询换装完成用）。web_build 是内嵌前端的
+// 内容摘要：同一后端版本重新构建前端时它也会变，更新卡与页面自检都以它为准。
 func (s *Server) version(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"service": "pojun", "version": BuildVersion})
+	writeJSON(w, 200, map[string]any{"service": "pojun", "version": BuildVersion, "web_build": BuildWeb})
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
@@ -1935,6 +1946,8 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[task] 新建任务 #%s «%s» 目标: %s", t.ID, req.Description, req.Goal)
+	// 峰谷调度：高峰期创建的任务自动标记 peak_hold（等低谷再启动）。
+	s.applyPeakHoldToNewTask(t.ID)
 	// 共享的建后流程(seed + 种子意图 + 后台目标分解 + engine.Run),与 spawn_task 复用同一段。
 	// launchTask 内部异步,不阻塞 UI —— 目标分解在后台可见地进行。
 	s.launchTask(t, req.Description+" "+req.Goal, req.SeedFirstIntent != nil && *req.SeedFirstIntent)
@@ -3809,6 +3822,11 @@ func (s *Server) settingsPayload() map[string]any {
 	updateProxySaved, updateProxyEffective, updateProxySource := s.updateProxyInfo()
 	return map[string]any{
 		"traffic_capture":               s.m.TrafficEnabled(),
+		"peak_valley_enabled":           s.m.pg.GetBool(settingPeakValleyEnabled, false),
+		"peak_start":                    s.peakSettingStr(settingPeakStart, "22:00"),
+		"peak_end":                      s.peakSettingStr(settingPeakEnd, "06:00"),
+		"peak_timezone":                 s.peakSettingStr(settingPeakTimezone, ""),
+		"auto_resume_on_restart":        s.m.pg.GetBool(settingAutoResumeRestart, true),
 		"traffic_mode":                  s.m.TrafficMode(),
 		"traffic_retention_days":        s.trafficRetentionDays(),
 		"traffic_evidence_window_hours": s.trafficEvidenceHours(),
@@ -3931,6 +3949,11 @@ func (s *Server) pgDetectPython(w http.ResponseWriter, r *http.Request) {
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TrafficCapture       *bool   `json:"traffic_capture"`
+		PeakValleyEnabled    *bool   `json:"peak_valley_enabled"`
+		PeakStart            *string `json:"peak_start"`
+		PeakEnd              *string `json:"peak_end"`
+		PeakTimezone         *string `json:"peak_timezone"`
+		AutoResumeRestart    *bool   `json:"auto_resume_on_restart"`
 		TrafficMode          *string `json:"traffic_mode"` // off/evidence/full
 		TrafficRetentionDays *int    `json:"traffic_retention_days"`
 		// 证据模式短窗口与容量上限；LLM 审计留存（0=关闭）。
@@ -4403,6 +4426,42 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if req.LLMRecord != nil {
 		// 录制器每次调用读取该标志，切换即时生效，无需 applyLLM 重建。
 		if err := s.m.SetLLMRecordEnabled(*req.LLMRecord); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.PeakValleyEnabled != nil {
+		if err := s.m.pg.SetBool(settingPeakValleyEnabled, *req.PeakValleyEnabled); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.PeakStart != nil {
+		if _, _, err := parseHHMM(*req.PeakStart); err != nil {
+			writeErr(w, 400, "peak_start 格式错误："+err.Error())
+			return
+		}
+		_ = s.m.pg.SetSetting(settingPeakStart, strings.TrimSpace(*req.PeakStart))
+	}
+	if req.PeakEnd != nil {
+		if _, _, err := parseHHMM(*req.PeakEnd); err != nil {
+			writeErr(w, 400, "peak_end 格式错误："+err.Error())
+			return
+		}
+		_ = s.m.pg.SetSetting(settingPeakEnd, strings.TrimSpace(*req.PeakEnd))
+	}
+	if req.PeakTimezone != nil {
+		tz := strings.TrimSpace(*req.PeakTimezone)
+		if tz != "" {
+			if _, lErr := time.LoadLocation(tz); lErr != nil {
+				writeErr(w, 400, "peak_timezone 无效："+lErr.Error())
+				return
+			}
+		}
+		_ = s.m.pg.SetSetting(settingPeakTimezone, tz)
+	}
+	if req.AutoResumeRestart != nil {
+		if err := s.m.pg.SetBool(settingAutoResumeRestart, *req.AutoResumeRestart); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -4917,7 +4976,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		if tlsHSTS.Load() && (r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {
 			h.Set("Strict-Transport-Security", "max-age=15552000; includeSubDomains")
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
 			// 认证响应与业务数据一律不落缓存/代理日志快照。
 			h.Set("Cache-Control", "no-store")
 		}
