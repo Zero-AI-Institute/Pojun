@@ -31,6 +31,9 @@ import type {
   CompanyScopeRule,
   Conversation,
   ConvTokenSummary,
+  PlanReviewState,
+  WebShellRow,
+  WebShellStats,
   CoverageAssetRefs,
   CoverageGraphData,
   DailyTokenBucket,
@@ -72,6 +75,8 @@ import type {
   KnowledgeRetrievalStats,
   LLMPoolStatus,
   LLMProfile,
+  LLMQuotasResponse,
+  LLMQuotaView,
   LLMRecordDetail,
   LLMRecordItem,
   LLMRetryOverride,
@@ -147,6 +152,13 @@ import type {
   ListenerSession,
   ListenerStartResp,
   ListenerView,
+  C2NativeEvent,
+  C2NativeListener,
+  C2NativeSession,
+  C2NativeTask,
+  PayloadBuildResult,
+  PayloadBuildRow,
+  PayloadTemplate,
   UpdateCheck,
   UpdateProxyTestResult,
   TLSACMEConfig,
@@ -387,6 +399,76 @@ export const api = {
       // 任务级登录凭据（v0.4.8）：密码/TOTP 只进 DB，API 永不回传。
       auth_config: input.authConfig?.enabled ? input.authConfig : undefined,
     }),
+  // 批量建任务（S2）：每行一个目标（描述 | 目标），逐条创建；单条失败不影响其他条目。
+  createTasksBatch: (payload: {
+    items: { description: string; goal?: string; name?: string }[];
+    shared_goal?: string;
+    llm_profile_id?: number;
+    autopilot?: boolean;
+    timeout_seconds?: number;
+  }) =>
+    post<{ items: { index: number; id?: string; error?: string }[]; created: number; total: number }>(
+      "/tasks/batch",
+      payload,
+    ),
+  // 侧栏态势（S2）：低频轮询计数。
+  sidebarStatus: () => get<{ tasks_running: number; c2_online: number; proxy_usable: number }>("/sidebar-status"),
+  // 规划纠偏（S2）：任务绑定会话（幂等复用同一条线程）+ 当前计划快照。
+  getTaskPlanReview: (taskId: string) => get<PlanReviewState>(`/tasks/${encodeURIComponent(taskId)}/plan-review`),
+  startTaskPlanReview: (taskId: string) => post<PlanReviewState>(`/tasks/${encodeURIComponent(taskId)}/plan-review`, {}),
+
+  // ---- WebShell 台账（S2，管理员手工）----
+  webshells: (p?: { q?: string; status?: "alive" | "dead" | "unchecked"; task_id?: number }) => {
+    const q = new URLSearchParams();
+    if (p?.q) q.set("q", p.q);
+    if (p?.status) q.set("status", p.status);
+    if (p?.task_id) q.set("task_id", String(p.task_id));
+    const s = q.toString();
+    return get<{ webshells: WebShellRow[]; stats?: WebShellStats }>(`/webshells${s ? `?${s}` : ""}`);
+  },
+  createWebshell: (payload: {
+    task_id: number;
+    asset_id?: number;
+    name: string;
+    url: string;
+    method?: string;
+    body_template: string;
+    encoding?: "raw" | "base64";
+    kind?: string;
+    host?: string;
+    os?: string;
+    privilege?: string;
+    path?: string;
+    note?: string;
+    finding_id?: number;
+    authorized: boolean;
+  }) => post<{ id: number }>(`/webshells`, payload),
+  deleteWebshell: (id: number) => del<{ ok: boolean }>(`/webshells/${id}`),
+  execWebshell: (id: number, command: string) =>
+    post<{ status: number; body: string; note?: string }>(`/webshells/${id}/exec`, { command }),
+  updateWebshell: (id: number, payload: {
+    name?: string;
+    url?: string;
+    method?: string;
+    body_template?: string;
+    encoding?: "raw" | "base64";
+    kind?: string;
+    host?: string;
+    os?: string;
+    privilege?: string;
+    path?: string;
+    note?: string;
+  }) => put<{ ok: boolean }>(`/webshells/${id}`, payload),
+  probeWebshell: (id: number) =>
+    post<{ id: number; alive: boolean; status: number; error?: string; checked_at?: string }>(`/webshells/${id}/probe`, {}),
+  probeAllWebshells: () =>
+    post<{ items: { id: number; alive: boolean; status?: number; error?: string }[] }>(`/webshells/probe-all`, {}),
+  registerWebshellAsset: (id: number, asset_id: number) =>
+    post<{ ok: boolean; asset_id: number }>(`/webshells/${id}/register-asset`, { asset_id }),
+  webshellAudit: (id: number) =>
+    get<{ audit: { id: number; command: string; status: number; at: string; actor: string }[] }>(
+      `/webshells/${id}/audit`,
+    ),
   taskCategories: () => get<{ categories: TaskCategory[] }>("/task-categories").then((r) => arr(r.categories)),
   updateTask: (id: string, input: { name?: string; pinned?: boolean }) => patch<Task>(`/tasks/${id}`, input),
   renameTask: (id: string, name: string) => patch<Task>(`/tasks/${id}`, { name }),
@@ -1409,6 +1491,23 @@ export const api = {
     ),
   // 轮询链的实际顺序 + 各配置的熔断状态。
   llmPool: () => get<LLMPoolStatus>("/llm/pool"),
+  // 额度卡片（v0.11 移植）：一次取全部配置的模板识别、缓存结果与本地 5h/7d 用量。
+  llmQuotas: () => get<LLMQuotasResponse>("/llm/quotas"),
+  saveLLMQuota: (
+    profileId: number,
+    p: {
+      template?: string;
+      enabled?: boolean;
+      interval_minutes?: number;
+      account_id?: string;
+      credential?: string;
+      clear_credential?: boolean;
+    },
+  ) => post<{ ok: boolean }>(`/llm/profiles/${profileId}/quota`, p),
+  refreshLLMQuota: (profileId: number) =>
+    post<{ ok: boolean; error?: string; quota: LLMQuotaView }>(`/llm/profiles/${profileId}/quota/refresh`, {}),
+  refreshAllLLMQuotas: () =>
+    post<{ ok: boolean; refreshed: number; failed: number; quotas: LLMQuotaView[] }>("/llm/quotas/refresh", {}),
   // 清除熔断，让下一次调用立刻重试该配置；不传 id = 全部清除。
   resetLLMPool: (id?: string) => post<LLMPoolStatus>("/llm/pool/reset", { id: id ? Number(id) : 0 }),
   // 全局重试策略（五层各自的次数+间隔）。全 0 = 全部走内置默认。
@@ -1842,6 +1941,51 @@ export const api = {
     post<{ stopped: string; sessions: ListenerSession[] }>(`/listeners/${encodeURIComponent(name)}/stop`),
   listenerSessions: (name: string) =>
     get<{ name: string; sessions: ListenerSession[] }>(`/listeners/${encodeURIComponent(name)}`),
+
+  // ---- 原生 C2（脚本植入体）----
+  // 植入体注册是 pending，必须经 sessions approve 放行；拒绝是终态。
+  c2NativeListeners: (task_id?: number) =>
+    get<{ listeners: C2NativeListener[] }>(`/c2n/listeners${task_id ? `?task_id=${task_id}` : ""}`).then((r) => ({ listeners: arr(r.listeners) })),
+  c2NativeCreateListener: (payload: {
+    task_id: number;
+    name?: string;
+    kind?: string;
+    bind_host?: string;
+    port: number;
+    base_url: string;
+  }) => post<{ listener: C2NativeListener }>("/c2n/listeners", payload),
+  c2NativeStart: (id: number) => post<{ ok: boolean }>(`/c2n/listeners/${id}/start`, {}),
+  c2NativeStop: (id: number) => post<{ ok: boolean }>(`/c2n/listeners/${id}/stop`, {}),
+  c2NativeDelete: (id: number) => del<{ ok: boolean }>(`/c2n/listeners/${id}`),
+  c2NativePayload: (id: number, payload: { os: string; format?: string; ttl_minutes?: number }) =>
+    post<{ payload_id: number; script: string; expires_at: string; note?: string }>(`/c2n/listeners/${id}/payload`, payload),
+  c2NativeSessions: (p?: { task_id?: number; listener_id?: number }) => {
+    const s = new URLSearchParams();
+    if (p?.task_id) s.set("task_id", String(p.task_id));
+    if (p?.listener_id) s.set("listener_id", String(p.listener_id));
+    const q = s.toString();
+    return get<{ sessions: C2NativeSession[] }>(`/c2n/sessions${q ? `?${q}` : ""}`).then((r) => ({ sessions: arr(r.sessions) }));
+  },
+  c2NativeApproveSession: (id: number, approve: boolean) =>
+    post<{ ok: boolean; status: string }>(`/c2n/sessions/${id}/approve`, { approve }),
+  c2NativeTasks: (sessionId: number) =>
+    get<{ tasks: C2NativeTask[] }>(`/c2n/sessions/${sessionId}/tasks`).then((r) => ({ tasks: arr(r.tasks) })),
+  c2NativeRun: (sessionId: number, command: string, require_approval = false) =>
+    post<{ task_id: number; approval_status: string }>(`/c2n/sessions/${sessionId}/tasks`, { command, require_approval }),
+  c2NativeApprove: (taskId: number, approve: boolean) =>
+    post<{ ok: boolean; approval_status?: string; status?: string }>(`/c2n/tasks/${taskId}/approve`, { approve }),
+  c2NativeCancel: (taskId: number) => post<{ ok: boolean }>(`/c2n/tasks/${taskId}/cancel`, {}),
+  c2NativeEvents: (listener_id?: number) =>
+    get<{ events: C2NativeEvent[] }>(`/c2n/events${listener_id ? `?listener_id=${listener_id}` : ""}`).then((r) => ({ events: arr(r.events) })),
+
+  // ---- Payload Lab ----
+  payloadTemplates: () => get<{ templates: PayloadTemplate[] }>("/payload-lab/templates").then((r) => ({ templates: arr(r.templates) })),
+  payloadBuild: (payload: { task_id?: number; template: string; params: Record<string, string>; encoders?: string[] }) =>
+    post<{ build: PayloadBuildRow; result: PayloadBuildResult }>("/payload-lab/build", payload),
+  payloadBuilds: (task_id?: number) =>
+    get<{ builds: PayloadBuildRow[] }>(`/payload-lab/builds${task_id ? `?task_id=${task_id}` : ""}`).then((r) => ({ builds: arr(r.builds) })),
+  payloadDownloadUrl: (id: number) => `/api/payload-lab/builds/${id}/download`,
+  payloadScan: (source: string) => post<{ findings: { level: string; rule: string; message: string; line?: number }[]; clean: boolean }>("/payload-lab/scan", { source }),
 
   // ---- 知识库（KB v2）----
   // 列表支持 q/status/layer/origin/tag/product/vuln_class/min_quality 过滤；

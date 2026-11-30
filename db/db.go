@@ -230,6 +230,9 @@ var builtinAgents = []builtinAgent{
 	{"auto", "Auto", "assistant", "平台操作助手：用工具管理任务(建/看/暂停/给提示)与资产，并可创建/修改 skill、自定义工具、MCP。", nil, false, nil},
 	// 渗透测试:内置「独立渗透」agent。经对话页驱动,一人从侦察到收尾走完整条渗透链,自己规划自己执行自己验证。默认开启交互式 shell。
 	{"pentest", "渗透测试", "assistant", "独立渗透 agent：一人从侦察→找攻击面→深入利用→验证→收尾走完整条链，自己规划、自己执行、自己对抗式验证。", nil, true, intp(0)},
+	// 规划纠偏（S2）：任务绑定会话，只读态势 + 调整优先级/暂停恢复/纠偏终止，
+	// 不创建意图（规划者是唯一意图写者）。对话页选择器按 key 过滤掉它。
+	{"planreview", "规划纠偏", "assistant", "任务级规划纠偏：读态势、调优先级、暂停/恢复待领意图、给运行中意图纠偏或终止，并把新方向作为提案交给规划者。", nil, false, nil},
 }
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).
@@ -322,6 +325,9 @@ ON CONFLICT (name) DO NOTHING`,
 	}
 	if err := d.seedDefaultInterceptRulesV5(); err != nil {
 		return fmt.Errorf("seed intercept rules v5: %w", err)
+	}
+	if err := d.seedDefaultInterceptRulesV6(); err != nil {
+		return fmt.Errorf("seed intercept rules v6: %w", err)
 	}
 	if err := d.migrateListenerRuleTimeout(); err != nil {
 		return fmt.Errorf("migrate listener rule timeout: %w", err)
@@ -416,6 +422,16 @@ var builtinSkillVisibility = map[string][]string{
 	"mini-program": {"pentest", "worker"},
 	// 任务早期轻量威胁建模：规划者/主 Agent 定优先级，执行面按需引用。
 	"threat-modeling": {"planner", "mainagent", "pentest"},
+	// S2 下放（场景专项 7 件）：方向判断（规划者）+ 打法与取证（执行者）。
+	// 黑灰产/业务欺诈/支付：交付物是证据链，报告面（reporter）也要能读。
+	"blackgray-hunting":      {"planner", "pentest", "worker", "mainagent", "reporter"},
+	"business-fraud-testing": {"planner", "pentest", "worker", "mainagent", "reporter"},
+	"payment-security":       {"planner", "pentest", "worker", "reporter"},
+	// 中间件/云原生/网络服务/国产 OA：planner 用它派单，worker 执行时查细节。
+	"java-middleware-hunting":     {"planner", "pentest", "worker"},
+	"cloud-k8s-hunting":           {"planner", "pentest", "worker"},
+	"network-service-enumeration": {"planner", "pentest", "worker"},
+	"cn-oa-hunting":               {"planner", "pentest", "worker"},
 }
 
 // seedBuiltinSkillVisibility binds the shipped built-in skills to their default
@@ -743,6 +759,59 @@ ON CONFLICT DO NOTHING`,
 		return err
 	} else if ok {
 		if merged, changed := mergeEnabledInterceptTools(raw, "goal_met"); changed {
+			if err := d.SetSetting("intercept_enabled_tools", merged); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// c2InterceptTools 是原生 C2 / Payload Lab 里「能力变更类」的工具名。它们
+// 进拦截系统的默认启用集，并由内置 ask 规则「[内置] 原生 C2 监听/载荷/任务」
+// 转人工确认；只读查询工具（c2_sessions/c2_tasks/c2_events/payload_list/
+// payload_scan）不进拦截、不走审批。
+var c2InterceptTools = []string{
+	"c2_listener_create", "c2_listener_start", "c2_listener_stop",
+	"c2_payload", "c2_session_approve",
+	"c2_task", "c2_task_approve", "c2_task_cancel",
+	"payload_generate",
+}
+
+// seedDefaultInterceptRulesV6 brings the native-C2 / Payload Lab capability
+// tools into the intercept system：新增内置 ask 规则 + 把工具合进已保存的
+// enabled 工具集（未保存的实例走代码默认 defaultEnabledTools，那里也已加入）。
+func (d *DB) seedDefaultInterceptRulesV6() error {
+	if err := d.seedBuiltinInterceptRulesBatch("v6", "intercept_default_rules_v6_c2"); err != nil {
+		return err
+	}
+	// 按名补种（V4/V5 教训：flag 早退也可能吞掉新规则）。
+	for _, r := range builtinInterceptRules {
+		if r.seedBatch != "v6" {
+			continue
+		}
+		var exists bool
+		if err := d.QueryRow(`SELECT EXISTS(SELECT 1 FROM intercept_rules WHERE name=$1)`, r.name).Scan(&exists); err != nil {
+			return fmt.Errorf("probe v6 rule %q: %w", r.name, err)
+		}
+		if exists {
+			continue // 用户编辑过或已插入——不动
+		}
+		if _, err := d.Exec(`
+INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
+VALUES ($1, true, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT DO NOTHING`,
+			r.name, r.priority, r.target, r.typ, r.pattern, r.action, r.message,
+			r.timeoutEnabled, r.timeoutSeconds, r.timeoutAction,
+		); err != nil {
+			return fmt.Errorf("reseed v6 rule %q: %w", r.name, err)
+		}
+	}
+	// 已保存过 enabled 工具集的实例一次性补齐原生 C2 工具（V4/V5 同款 append）。
+	if raw, ok, err := d.GetSetting("intercept_enabled_tools"); err != nil {
+		return err
+	} else if ok {
+		if merged, changed := mergeEnabledInterceptTools(raw, c2InterceptTools...); changed {
 			if err := d.SetSetting("intercept_enabled_tools", merged); err != nil {
 				return err
 			}

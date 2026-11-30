@@ -25,6 +25,7 @@ import (
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
 	"github.com/chu0119/pojun/agent"
+	c2native "github.com/chu0119/pojun/c2/native"
 	"github.com/chu0119/pojun/db"
 	"github.com/chu0119/pojun/egress"
 	"github.com/chu0119/pojun/hostd"
@@ -83,6 +84,10 @@ type Server struct {
 	// listeners 是红队回连接收器管理器（listener 包）：接住反弹 shell/OOB 回连
 	// 并留证。绑定端口无需特权（1024+），不经 hostd。
 	listeners *listener.Manager
+	// c2native 是原生 C2 管理器（c2/native 包）：HTTP Beacon 监听器 + 脚本植入体。
+	// 植入体注册必须人工审批；未初始化（无 PG/vault）时所有 C2 API 返回 503，
+	// 默认行为零变化。
+	c2native *c2native.Manager
 	// vault 是凭据保险库（加密存储 SSH 跳板密码/私钥等）。
 	vault *vault.Store
 	// egress 是 SSH 跳板管理器：本地 SOCKS5 → 跳板机出网，出口地址直接入代理池。
@@ -240,6 +245,16 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		} else {
 			s.vault = vs
 		}
+		// 原生 C2（脚本植入体）：依赖 PG（监听器/会话/任务）与 vault（bootstrap
+		// secret 加密存储）。任一不可用则保持 nil——所有 C2 API/工具返回「未启用」，
+		// 未配置时不产生任何端口、goroutine 或行为变化。
+		if s.vault != nil {
+			s.c2native = c2native.New(m.pg, s.c2SecretResolver)
+			agent.SetNativeC2Store(s)
+			agent.SetPayloadLabStore(s)
+			// 恢复上次运行中的监听器（error 状态也重试），并启动心跳过期巡检。
+			go s.c2native.ResumeRunning(s.ctx)
+		}
 	}
 	agent.SetConnectBackResolver(func(port int) agent.ConnectBack {
 		cb := s.ResolveConnectBack(port)
@@ -356,6 +371,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		s.startCleanupWorker(s.ctx)
 		s.startTrafficRetentionWorker()
 		s.startVisionProbeBackfill() // 视觉探测缓存：启动 20s 后为存量配置补测一次
+		go s.llmQuotaLoop()          // LLM 额度卡片：按到期配置定时查询（只读展示）
 		// Verify every enabled MCP at startup (connection + tools/list), recording
 		// last_ok/last_error/latency for the UI. Async so it never blocks startup.
 		go s.checkMCPHealthOnStartup()
@@ -398,6 +414,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 func (s *Server) Close() {
 	if s == nil {
 		return
+	}
+	// 原生 C2 监听器：停掉全部 HTTP beacon 并把会话置 offline（幂等）。
+	if s.c2native != nil {
+		s.c2native.StopAll()
 	}
 }
 
@@ -921,6 +941,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/tasks/{id}/intercept-rules/{rid}", s.taskInterceptDeleteRule)
 	mux.HandleFunc("POST /api/tasks/{id}/intercept-rules/{rid}/toggle", s.taskInterceptToggleRule)
 	mux.HandleFunc("POST /api/tasks/control/batch", s.controlTasksBatch)
+	mux.HandleFunc("POST /api/tasks/batch", s.createTasksBatch)
+	mux.HandleFunc("GET /api/sidebar-status", s.sidebarStatus)
+	mux.HandleFunc("GET /api/tasks/{id}/plan-review", s.planReviewGet)
+	mux.HandleFunc("POST /api/tasks/{id}/plan-review", s.planReviewCreate)
+
+	// WebShell 台账（S2）：手工登记/执行/探活/编辑/审计；全部走默认 JWT 鉴权。
+	mux.HandleFunc("GET /api/webshells", s.listWebshells)
+	mux.HandleFunc("POST /api/webshells", s.createWebshell)
+	mux.HandleFunc("POST /api/webshells/probe-all", s.probeAllWebshells)
+	mux.HandleFunc("PUT /api/webshells/{id}", s.updateWebshell)
+	mux.HandleFunc("DELETE /api/webshells/{id}", s.deleteWebshell)
+	mux.HandleFunc("POST /api/webshells/{id}/exec", s.execWebshell)
+	mux.HandleFunc("POST /api/webshells/{id}/probe", s.probeWebshell)
+	mux.HandleFunc("POST /api/webshells/{id}/register-asset", s.registerWebshellAsset)
+	mux.HandleFunc("GET /api/webshells/{id}/audit", s.webshellAudit)
 	mux.HandleFunc("GET /api/task-archives", s.listTaskArchives)
 	mux.HandleFunc("GET /api/task-archives/{id}", s.getTaskArchive)
 	mux.HandleFunc("POST /api/tasks/{id}/archive", s.queueTaskArchive)
@@ -1127,6 +1162,27 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/listeners", s.listenerStart)
 	mux.HandleFunc("GET /api/listeners/{name}", s.listenerSessions)
 	mux.HandleFunc("POST /api/listeners/{name}/stop", s.listenerStop)
+	// 原生 C2（脚本植入体）：监听器/载荷/会话/任务/审批/事件。beacon 端点不在
+	// 这组路由里（监听器自己监听的端口），此处全部是管理员 JWT 接口。
+	mux.HandleFunc("GET /api/c2n/listeners", s.c2ListListeners)
+	mux.HandleFunc("POST /api/c2n/listeners", s.c2CreateListener)
+	mux.HandleFunc("POST /api/c2n/listeners/{id}/start", s.c2StartListener)
+	mux.HandleFunc("POST /api/c2n/listeners/{id}/stop", s.c2StopListener)
+	mux.HandleFunc("DELETE /api/c2n/listeners/{id}", s.c2DeleteListener)
+	mux.HandleFunc("POST /api/c2n/listeners/{id}/payload", s.c2GeneratePayload)
+	mux.HandleFunc("GET /api/c2n/sessions", s.c2ListSessions)
+	mux.HandleFunc("POST /api/c2n/sessions/{id}/approve", s.c2SessionApprove)
+	mux.HandleFunc("GET /api/c2n/sessions/{id}/tasks", s.c2SessionTasks)
+	mux.HandleFunc("POST /api/c2n/sessions/{id}/tasks", s.c2SessionTasks)
+	mux.HandleFunc("POST /api/c2n/tasks/{id}/approve", s.c2TaskApprove)
+	mux.HandleFunc("POST /api/c2n/tasks/{id}/cancel", s.c2TaskCancel)
+	mux.HandleFunc("GET /api/c2n/events", s.c2ListEvents)
+	// Payload Lab：模板/编码/哈希/自检；只生成文件，不执行、不自动投递。
+	mux.HandleFunc("GET /api/payload-lab/templates", s.payloadLabTemplates)
+	mux.HandleFunc("POST /api/payload-lab/build", s.payloadLabBuild)
+	mux.HandleFunc("GET /api/payload-lab/builds", s.payloadLabBuilds)
+	mux.HandleFunc("GET /api/payload-lab/builds/{id}/download", s.payloadLabDownload)
+	mux.HandleFunc("POST /api/payload-lab/scan", s.payloadLabScan)
 	mux.HandleFunc("POST /api/hostenv/install", s.hostenvInstall)
 	mux.HandleFunc("POST /api/hostenv/install-batch", s.hostenvInstallBatch)
 	mux.HandleFunc("GET /api/hostenv/jobs/{id}", s.hostenvJob)
@@ -1234,6 +1290,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/llm/pool", s.pgLLMPoolStatus)
 	mux.HandleFunc("POST /api/llm/pool/reset", s.pgLLMPoolReset)
 	mux.HandleFunc("POST /api/llm/models", s.pgListModels)
+	// LLM 额度卡片（v0.11 移植）：只读展示供应商套餐/余额；查询失败只影响卡片文案。
+	mux.HandleFunc("GET /api/llm/quotas", s.listLLMQuotas)
+	mux.HandleFunc("POST /api/llm/quotas/refresh", s.refreshAllLLMQuotas)
+	mux.HandleFunc("POST /api/llm/profiles/{id}/quota", s.saveLLMQuota)
+	mux.HandleFunc("POST /api/llm/profiles/{id}/quota/refresh", s.refreshLLMQuotaHandler)
 	// 厂商知识层（v0.4.91 配置重构，只读增量）：预设清单 / 模型元数据推断 / 连通分诊
 	mux.HandleFunc("GET /api/llm/presets", s.llmPresets)
 	mux.HandleFunc("GET /api/llm/model-meta", s.llmModelMeta)
@@ -1406,6 +1467,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 		dto.GoalsTotal = metric.Goals.Total
 		dto.GoalsMet = metric.Goals.Met
 		dto.InFlight = metric.RunningIntents
+		dto.OpenIntents = metric.OpenIntents
 		dto.Findings = FindingSeverityDTO{
 			Critical: metric.Findings.Critical,
 			High:     metric.Findings.High,
@@ -1850,6 +1912,19 @@ func truncateReply(s string) string {
 	return string(r[:max]) + "…"
 }
 
+// maxTaskTextLen 限制任务描述/目标的长度。两者都会进入 planner/worker 的提示前缀，
+// 任务列表接口也原样返回；没有上限时 1 MiB 的描述能直接入库（本地靶场实测
+// POST /api/tasks 返回 201，随后每一轮都按这个长度烧 token）。
+const maxTaskTextLen = 64 << 10
+
+// validateTaskText 校验描述/目标长度，字段名用于错误文案。
+func validateTaskText(field, v string) error {
+	if len(v) > maxTaskTextLen {
+		return fmt.Errorf("%s 过长（最多 %d 字节）", field, maxTaskTextLen)
+	}
+	return nil
+}
+
 type createTaskReq struct {
 	Name                 string   `json:"name,omitempty"` // 可选任务名称;省略/空=未命名
 	CategoryID           *int64   `json:"category_id,omitempty"`
@@ -1874,6 +1949,14 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	var req createTaskReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	if err := validateTaskText("description", req.Description); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := validateTaskText("goal", req.Goal); err != nil {
+		writeErr(w, 400, err.Error())
 		return
 	}
 	if strings.TrimSpace(req.Description) == "" {
@@ -2162,6 +2245,25 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	dto := taskDTO(t, s.resolvedTaskStatus(t))
 	archiveBlockers, _ := s.m.PG().TaskArchiveBlockers()
 	applyTaskArchiveBlocker(&dto, archiveBlockers)
+	// 详情接口原来不填聚合字段（漏洞数/token/意图数/最近活动），与列表页对不上：
+	// 列表里有 N 个漏洞，点进去详情全是 0。列表怎么算，这里就怎么算（同源同口径）。
+	if m, ok, err := s.m.PG().TaskListMetrics(t.ExpID); err == nil && ok {
+		dto.Tokens = tokenTotalDTO(m.Tokens)
+		dto.LastActivity = m.LastActivity
+		if live := s.engine.LastActivity(t.ID); live > dto.LastActivity {
+			dto.LastActivity = live
+		}
+		dto.GoalsTotal = m.Goals.Total
+		dto.GoalsMet = m.Goals.Met
+		dto.InFlight = m.RunningIntents
+		dto.OpenIntents = m.OpenIntents
+		dto.Findings = FindingSeverityDTO{
+			Critical: m.Findings.Critical,
+			High:     m.Findings.High,
+			Medium:   m.Findings.Medium,
+			Low:      m.Findings.Low,
+		}
+	}
 	writeJSON(w, 200, dto)
 }
 
@@ -4547,6 +4649,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.GlobalProxy != nil {
+		if s.proxyLoopsToRecorder(*req.GlobalProxy) {
+			writeErr(w, 400, "全局出口代理不能指向录制代理自身（会形成请求回环，表现为 502/录不到流量）")
+			return
+		}
 		// Validation failure (bad scheme/host) is a client error, not a 500.
 		if err := s.m.SetGlobalProxy(*req.GlobalProxy); err != nil {
 			writeErr(w, 400, err.Error())

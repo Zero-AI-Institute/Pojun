@@ -24,6 +24,7 @@ export interface Task {
   queued?: boolean;
   active?: boolean;
   in_flight?: number;
+  open_intents?: number; // 排队中的意图数（state=open）
   findings?: { critical: number; high: number; medium: number; low: number }; // 已登记漏洞数(按严重度分档)
   last_activity?: string;
   stalled?: boolean;
@@ -774,7 +775,8 @@ export type ActivityKind =
   | "usage" // live cumulative token usage (per model turn); not rendered
   | "llm_switch" // automatic/manual task-level LLM switch
   | "llm_failover" // task-level provider switch / chain exhaustion audit event
-  | "intercept_request"; // user-approval request from the intercept layer
+  | "intercept_request" // user-approval request from the intercept layer
+  | "plan_change"; // plan-review control action (priority/pause/resume) on the task timeline
 
 // ChatAttachment 是一次上传的文件:path 相对该会话/任务工作目录(即 agent 的 CWD)。
 export interface ChatAttachment {
@@ -926,6 +928,34 @@ export interface Conversation {
   pinned_at?: string | null;
   created_at: string;
   updated_at: string;
+  task_id?: number; // 非 nil = 任务绑定会话（规划纠偏等）
+  origin?: string; // 发起来源（plan_review / expert_manual / …）
+}
+
+// 规划纠偏（S2）：任务绑定的规划会话 + 当前计划快照。
+export interface PlanReviewIntent {
+  id: number;
+  summary: string;
+  state: string;
+  priority: number;
+  origin?: string;
+}
+export interface PlanReviewGoal {
+  id: number;
+  text: string;
+  state: string;
+  priority: number;
+}
+export interface PlanReviewSnapshot {
+  task_id: number;
+  goal?: string;
+  goals: PlanReviewGoal[];
+  intents: PlanReviewIntent[];
+}
+export interface PlanReviewState {
+  conversation: Conversation | null;
+  snapshot: PlanReviewSnapshot;
+  busy?: boolean;
 }
 
 // ---- Backend logs (/logs page) ----
@@ -2984,4 +3014,210 @@ export interface ResourceStatus {
     container: boolean;
   };
   generated_at?: string;
+}
+
+/** 原生 C2 监听器（GET /api/c2n/listeners 行）。path_token 只在创建响应里出现。 */
+export interface C2NativeListener {
+  id: number;
+  task_id: number;
+  name: string;
+  kind: string;
+  bind_host: string;
+  port: number;
+  path_token?: string;
+  base_url: string;
+  status: string; // running / stopped / error
+  created_at?: string;
+  updated_at?: string;
+}
+
+/** 原生 C2 会话（GET /api/c2n/sessions 行）。pending=待审批，rejected=终态。 */
+export interface C2NativeSession {
+  id: number;
+  listener_id: number;
+  session_id: string;
+  host: string;
+  username: string;
+  os: string;
+  arch: string;
+  pid: number;
+  remote_addr: string;
+  status: "pending" | "online" | "offline" | "rejected" | string;
+  first_seen: string;
+  last_seen: string;
+}
+
+/** 原生 C2 任务（GET /api/c2n/sessions/{id}/tasks 行）。 */
+export interface C2NativeTask {
+  id: number;
+  session_id: number;
+  command: string;
+  status: "pending" | "delivered" | "running" | "done" | "failed" | "cancelled" | string;
+  approval_status: "approved" | "required" | "rejected" | string;
+  output?: string;
+  output_truncated?: boolean;
+  error?: string;
+  created_at: string;
+  started_at?: string;
+  finished_at?: string;
+}
+
+/** 原生 C2 事件（GET /api/c2n/events 行）。 */
+export interface C2NativeEvent {
+  id: number;
+  listener_id?: number;
+  session_id?: number;
+  level: string;
+  category: string;
+  message: string;
+  created_at: string;
+}
+
+/** Payload Lab 模板（GET /api/payload-lab/templates 行）。 */
+export interface PayloadTemplate {
+  id: string;
+  name: string;
+  language: string;
+  ext: string;
+  description: string;
+  params: string[];
+}
+
+/** Payload Lab 自检发现（level: info | warn | high）。 */
+export interface PayloadFinding {
+  level: string;
+  rule: string;
+  message: string;
+  line?: number;
+}
+
+export interface PayloadScanResult {
+  findings: PayloadFinding[];
+  clean: boolean;
+}
+
+/** Payload Lab 构建结果（POST /api/payload-lab/build 的 result）。 */
+export interface PayloadBuildResult {
+  source: string;
+  sha256: string;
+  size: number;
+  template: string;
+  language: string;
+  ext: string;
+  encoders: string[];
+  scan: PayloadScanResult;
+  params: Record<string, string>;
+}
+
+/** Payload Lab 构建历史行（GET /api/payload-lab/builds 行）。 */
+export interface PayloadBuildRow {
+  id: number;
+  task_id: number;
+  template: string;
+  language: string;
+  encoders?: string[];
+  sha256: string;
+  size: number;
+  path: string;
+  created_by: string;
+  created_at: string;
+// ─── LLM 额度卡片（v0.11 移植）───
+}
+export interface LLMQuotaWindow {
+  key: string;
+  label: string;
+  // 已用百分比（0–100）；卡片按「剩余 = 100 - utilization」展示。
+  utilization: number;
+  resets_at?: string;
+  used_value_usd?: number;
+  limit_value_usd?: number;
+}
+
+export interface LLMQuotaBalance {
+  remaining?: number;
+  used?: number;
+  total?: number;
+  unit?: string;
+}
+
+export interface LLMQuotaSnapshot {
+  plan?: string;
+  windows?: LLMQuotaWindow[];
+  balance?: LLMQuotaBalance;
+}
+
+export interface LLMQuotaLocalWindow {
+  calls: number;
+  tokens: number;
+  cost_usd: number;
+  cost_known: boolean;
+}
+
+export interface LLMQuotaView {
+  profile_id: number;
+  profile_name: string;
+  template: string;
+  detected_template: string;
+  template_explicit: boolean;
+  enabled: boolean;
+  interval_minutes: number;
+  account_id?: string;
+  credential_hint?: string;
+  status: "" | "ok" | "error" | "no_plan" | "disabled";
+  error?: string;
+  snapshot?: LLMQuotaSnapshot | null;
+  fetched_at?: string;
+  local_5h: LLMQuotaLocalWindow;
+  local_7d: LLMQuotaLocalWindow;
+}
+
+export interface LLMQuotaTemplateMeta {
+  id: string;
+  label: string;
+  needs_credential: boolean;
+  credential_label?: string;
+  needs_account_id: boolean;
+  account_id_label?: string;
+  auto_detect: boolean;
+  show_balance: boolean;
+  uses_profile_api_key: boolean;
+  credential_required: boolean;
+}
+
+export interface LLMQuotasResponse {
+  quotas: LLMQuotaView[];
+  templates: LLMQuotaTemplateMeta[];
+}
+
+
+// ---- WebShell 台账（S2）----
+export interface WebShellRow {
+  id: number;
+  task_id: number;
+  asset_id?: number;
+  name: string;
+  url: string;
+  method: string;
+  encoding: string;
+  kind?: string;
+  host?: string;
+  os?: string;
+  privilege?: string;
+  path?: string;
+  note?: string;
+  finding_id?: number;
+  source?: string;
+  authorized: boolean;
+  created_at?: string;
+  updated_at?: string;
+  last_used_at?: string;
+  last_checked_at?: string;
+  last_error?: string;
+  last_status?: number;
+}
+export interface WebShellStats {
+  alive: number;
+  dead: number;
+  unchecked: number;
+  by_task: Record<string, number>;
 }
