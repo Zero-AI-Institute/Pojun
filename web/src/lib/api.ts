@@ -159,6 +159,7 @@ import type {
   PayloadBuildResult,
   PayloadBuildRow,
   PayloadTemplate,
+  HostFixState,
   UpdateCheck,
   UpdateProxyTestResult,
   TLSACMEConfig,
@@ -508,6 +509,12 @@ export const api = {
   deleteTask: (id: string, options: DeleteTaskOptions) => del<DeleteTaskResult>(`/tasks/${id}`, options),
   controlTask: (id: string, action: "pause" | "resume") =>
     post<{ id: string; paused: boolean; queued: boolean; status: string }>(`/tasks/${id}/control`, { action }),
+  // 超时任务重启（issue #110）：仅 timeout 状态可重启，重置为 running 续跑（图谱/发现保留）。
+  restartTask: (id: string) =>
+    post<{ id: string; status: string; queued: boolean; reset_intents: number; timeout_seconds: number }>(
+      `/tasks/${encodeURIComponent(id)}/restart`,
+      {},
+    ),
   setTaskAutopilot: (id: string, enabled: boolean, resume: boolean) =>
     post<{ ok: boolean; autopilot: boolean; resumed: boolean; status: string }>(`/tasks/${id}/autopilot`, { enabled, resume }),
   controlTasksBatch: (taskIds: string[], action: "pause" | "resume") =>
@@ -1286,6 +1293,10 @@ export const api = {
   hostenvInstallBatch: (ids: string[]) => post<InstallBatchResult>(`/hostenv/install-batch`, { ids }),
   hostenvJob: (jobId: string) => get<InstallJob>(`/hostenv/jobs/${jobId}`),
   hostenvCancel: (jobId: string) => post<{ ok: boolean }>(`/hostenv/jobs/${jobId}/cancel`, {}),
+  // AI 环境修复（issue #104）：幂等打开全局 hostfix 会话；POST 会带回组装好的
+  // 首条消息（前端发到既有会话消息链路），GET 只查不建。
+  hostFixStart: () => post<HostFixState>(`/hostenv/fix`, {}),
+  hostFixState: () => get<HostFixState>(`/hostenv/fix`),
   // 代理自测：proxy 传空串 + use_current=true 则测当前生效的代理
   hostenvProxyCheck: (proxy?: string, useCurrent?: boolean) =>
     post<ProxyCheckResult>(`/hostenv/proxy-check`, {

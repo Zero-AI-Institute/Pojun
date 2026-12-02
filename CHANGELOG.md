@@ -3,6 +3,89 @@
 本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
 ## [Unreleased]
+
+## [0.4.126] - 2026-12-01
+
+### OPSEC P0：工具特征统一与载荷卫生（痕迹治理第一批）
+
+- **工具 UA 统一（CRS 913 对抗）**：sqlmap/ffuf/gobuster/nuclei 等工具默认 UA 全部进
+  OWASP CRS `scanners-user-agents.data`，PL1 基线即拦。worker 硬尾巴新增「工具特征统一」段——
+  shell-out 工具一律显式带平台统一 UA（与 http_request/session_login 默认同源，内嵌进命令模板），
+  sqlmap `--threads=1 --delay=1` 单线程慢扫、gobuster `--randomized` 字典乱序、dalfox/nmap
+  UA 口径；「明确不做」三条红线随尾巴声明（每请求随机 UA/tamper 链/-D 诱饵）。
+  新增守门测试：模板不含裸 sqlmap/ffuf 调用、UA 与平台默认同源、913 家族口径齐全。
+- **载荷层卫生**：poc_scaffold SSRF 骨架改为引导平台回连监听器并明令禁止
+  webhook.site/interact.sh/oast.* 公共回连域（公开指纹、证据不可控）；默认脚本文件名
+  从「类名-时间戳」改为「类名-6 位随机段」（跨任务时间戳模式可被外部关联）；
+  骨架头部新增「输出卫生」纪律（报错本地路径替换 <sandbox>、中性函数命名），
+  工具回执同步提醒。
+- 范围说明：身份 Profile 与 TLS 指纹伪装（P0-1/P0-2）、浏览器 MCP 反自动化、
+  ReviewInput scripts 家目录路径 ASK 规则属下一批（见 docs/OPSEC痕迹治理调研-2026-11-19.md）。
+
+## [0.4.125] - 2026-12-01
+### 新增：升级链路弱网韧性（#104 第一条）
+
+- **断点续传**：一键更新的 zip 下载改用 Range 续传——`.part` 失败保留
+  （此前一律即删、断线即从 0 重来），重新点「立即更新」从已收字节继续；
+  服务器不支持 Range（回 200）自动回退全量重写；416 且断点等于期望大小直接进校验。
+- **重试与退避**：下载 5 次尝试（3s 起指数退避封顶 30s+抖动，429 尊重 Retry-After；
+  4xx 确定性失败不重试），SHA256SUMS/Release 查询各 3 次；空闲读看门狗 45s——
+  半死连接快速失败进入续传重试，不再挂满 30 分钟超时（此前前端 90s 判死后端还在慢慢死）。
+- **镜像候选**：新设置 `update_mirrors`（设置页「版本与更新」卡可填，逗号分隔）+
+  内置候选探测表（gh-proxy.com/ghproxy.net/ghproxy.homeboyc.cn，HEAD 5s 探测，
+  健康者排前、全部失败回退官方直连）。**完整性锚点不弱化**：镜像只加速 zip 资产，
+  SHA256SUMS 恒走官方源，镜像内容必须过官方摘要才落盘；镜像 URL 放行条件=
+  「剥掉前缀后的原始地址过官方域名白名单」，拒绝借道任意主机（SSRF 面）。
+- **apply 修复**：缓存里是失败结果时强制回源一次再 502；apply 路径同样注入 GitHub token。
+- **hostd 跟随**：自我换装继承续传/重试（同一下载函数）；版本对齐窗口 5×30s→10×30s；
+  /self-upgrade 接受 mirrors 清单（hostd 侧仅 https 形态收口，内容仍由官方 SUMS 兜底）。
+- **进度可见**：进度文案带「第 N 次尝试 · 已续传 X MB」语境；install.sh 支持
+  `POJUN_MIRROR` 镜像候选 + 固定临时目录（跨重跑续传，成功后清理，7 天残留自动回收）。
+- **测试**：续传往返/断点保留/416 短路/5xx 重试/404 不重试/候选轮换/镜像探测排序/
+  借道拒绝等 12 个新单测（注入式 httptest，不打外网）。
+
+### 新增：AI 环境修复（#104 第二条）
+
+- **hostfix 内置 agent + 宿主环境三件工具**：`hostenv_inventory`（读体检清单）、
+  `hostenv_install`（批量发起安装，≤20/批，白名单校验在 hostd 兜底）、`hostenv_job`
+  （读安装进度/终态）。宿主环境页新增「AI 诊断修复」一键入口：自动按体检结果组装
+  修复请求，模型按修复价值分批安装、逐个确认并按「已装好/装失败+原因/需手工」汇报。
+- **范围收敛代替审批门**：三件工具默认只绑 hostfix（tools 表 seed），主对话/任务 
+  agent 拿不到；hostfix 无 shell/文件/联网工具，无法借道执行任意命令；安装本身仍有
+  既有多层护栏（Lookup 白名单/KindManual 拒/已装拒/装完复检/apt+pip 只走用户配置源）。
+- **会话复用**：全局一条 hostfix 线程（origin=hostenv、task_id NULL）跨打开幂等；
+  对话页选择器不显示该通道。
+
+
+## [0.4.124] - 2026-12-01
+### 新增：资产测绘/空间引擎官方 MCP 预设（#103）
+
+- **MCP 页新增 3 个官方资产测绘预设**（issue #103）：
+  - **Quake（360 Quake 官方托管 MCP）**：`https://quake.360.net/mcp/`（Streamable
+    HTTP），请求头 `X-QuakeToken` 认证；实测 tools/list 返回 13 个工具（服务资产检索/
+    聚合、企业与单位资产查询、扫描任务历史等）。
+  - **Censys（官方托管 MCP）**：`https://mcp.platform.censys.io/platform/mcp/`，请求头
+    `Authorization: Bearer <PAT>` + `X-Organization-ID`；12 个工具按官方文档收录（该
+    server 列工具也要认证，填好 Key 后刷新即可见）。
+  - **ZoomEye（知道创宇官方 MCP）**：官方 PyPI 包 `mcp-server-zoomeye`（zoomeye-ai/
+    mcp_zoomeye），`uvx` 拉起，env `ZOOMEYE_API_KEY`；实测无 Key 也可 tools/list（3 个
+    工具：zoomeye_search / zoomeye_vuldb_by_id / zoomeye_vuldb_by_keyword）。
+- **只填 Key 即可用**：预设会预填环境变量/请求头模板，用户补值保存即可；预设仍是表单
+  模板（同 FOFA），保存前不落库、默认不启用，不覆盖用户已有配置。
+- **未收录**：Shodan（npm `@shodan/mcp` 不存在、SHODAN 官方 GitHub 无 MCP 仓库）与
+  奇安信鹰图 Hunter（官方仅发布威胁情报 MCP，鹰图暂无）——两者暂无官方 MCP server，
+  按「尽量官方、不造非官方包装」原则待后续适配。
+### 新增：超时任务重启（#110）
+
+- **POST `/api/tasks/{id}/restart`**：仅 `timeout` 状态的任务可重启；复位 status→running、
+  paused/queued/peak_hold 全清、first_run_at/deadline_at/completed_at 置空后由引擎重新起跑
+  （planner/worker 循环 + deadline 协调器重新登记，超时预算从头再算）。
+- **上下文零丢失**：exploration_id 与探索图（fact/finding/资产/证据）全部保留；残留 running
+  意图复位为 open（复用 `ResetRunningIntents`）；重启前把旧 timeout_seconds、已完成规划轮数
+  写入任务描述与探索图 fact，planner 据此知道这是延续而非新任务。
+- **幂等**：DB 层 `WHERE status='timeout'` 原子守卫，重复点击只有一个赢家，其余返回 409。
+- **UI**：任务列表行内与详情页对 timeout 任务显示「重新启动」按钮（AlertDialog 二次确认）。
+- **默认行为零变化**：不重启的任务完全不受影响；done/failed 仍不可重启。
 ### 新增：原生 C2（脚本植入体）与 Payload Lab（载荷实验室）
 
 - **原生 C2**：HTTP Beacon 监听器（`c2/native`，kind=http）+ 脚本植入体（Windows 用
@@ -32,6 +115,82 @@
 - **重启自动恢复**：`auto_resume_on_restart`（默认 true）；服务重启后自动恢复
   之前处于 running 状态的任务（残留 running 意图已由现有逻辑重置为 open）。
 - 新增 `tasks.peak_hold/peak_hold_at` 列；`server/task_scheduler.go` 调度 goroutine。
+
+### 新增：批量建任务、规划纠偏、WebShell 台账与 7 个场景技能（S2 批）
+
+- **批量建任务**：`POST /api/tasks/batch` 每行一个目标（描述 | 目标），逐条创建
+  复用 launchTask，单条失败不影响其他条目，单次上限 50；任务页「批量建任务」
+  对话框；侧栏 `/api/sidebar-status` 实时下发运行任务数与出口数徽标（15s 轮询）。
+- **详情接口聚合补齐**：`GET /api/tasks/{id}` 此前不填漏洞/token/目标/意图聚合
+  （列表有数、详情全是 0）；与列表同一口径（TaskListMetrics 单任务版）。
+- **规划纠偏（Plan Review）**：planner 输出意图计划后，人在任务详情「规划纠偏」
+  抽屉里审阅纠偏再由规划者执行；`set_intent_priority` / `pause_intent` /
+  `resume_intent` / `propose_intent` + 内置 planreview 通道（只读态势 + kill/steer
+  控制面，规划者仍是唯一意图写者）。
+- **WebShell 台账**：已获取 WebShell 统一台账（登记/执行/编辑/删除/审计/资产
+  关联/批量探活）；请求模板加密存凭据保险库，执行统一走 Manager 出口
+  （录制代理→池→全局→直连）；探活要求 2xx/3xx 且响应含随机探活标记才算存活；
+  GET 型模板统一校验 url+body 至少一处带 {cmd}/{b64}。
+- **7 个场景技能**：`blackgray-hunting`（含 12 个 KB 知识包）/ `business-fraud-testing` /
+  `cloud-k8s-hunting` / `cn-oa-hunting` / `java-middleware-hunting` /
+  `network-service-enumeration` / `payment-security`；SKILL.md 均纯方法论，
+  内部版专有工具引用改为公开版等价口径（kb_add→record_fact 等）。
+
+### 新增：LLM 额度卡片与帮助页（S1 批）
+
+- **llmquota 包**：14 个内置额度模板（OpenCode Go / Kimi For Coding / 智谱套餐与
+  余额 / MiniMax / Ollama Cloud / DeepSeek / 硅基流动 / OpenRouter / 阶跃 /
+  New API / Sub2API / Claude OAuth / Codex OAuth），按预设与 base_url 自动识别
+  可手选；令牌只进保险库、接口只回掩码 hint；失败保留上次快照、单飞刷新、
+  后台 60s 循环按间隔到期刷新。查询失败只影响卡片文案，不参与模型路由。
+- **LLM 页「额度」页签**：每配置一张额度卡 + 5h/周/月剩余进度条（>30% 翡翠 /
+  10–30% 琥珀 / <10% 玫红，低余量加粗数值不只靠颜色）；本地账本近 5h/7d token
+  与参考费用。
+- **帮助页**：`/help` 四步上手、授权边界、功能地图、常见问题；侧栏「系统 → 帮助」。
+- **S1 修复**：
+  - 429/限流类流失败按秒级退避重试（2s/4s/8s/16s，上限 30s），不再 0.3~1s 内
+    白烧配额重试；
+  - 任务/目标文本 64 KiB 上限（1 MiB 描述直接入库等于每轮烧 token）；命令与 LLM
+    记录分页 clampListSize 收口 500；
+  - hostd 安装命令 Setpgid 自成进程组、取消杀整组 + WaitDelay(10s)；排队取消立即
+    生效；安装结束复检 AvailableInPath；
+  - 保存代理池不再丢熔断/sticky 状态；mihomo 重启 StrictPort 不再悄悄换端口；
+  - 录制代理端口被占自动顺延(+0..+19)、启动失败回退池/全局出口（recorder_down）;
+    池/全局代理指向录制代理自身的回环配置直接 400/409 拒绝；
+  - 工作区文件管理器拦截 jwt.key / vault.key / data/tls 密钥删除（403）。
+
+### 新增：全链路页重构、独立提示词两层三态、静态产物契约与应用内确认框（#88–#91 补落地）
+
+- **全链路页重构（#88）**：一个模型两种读法（清单 / 关系图）加常驻检视器；对象
+  之间只有 feeds 一种关系、序号由模型编；关系图几何抽成纯函数（三列/两列两档，
+  <520px 不提供）；修 ResizeObserver 静默不渲染（占位分支无 ref）、切换 Agent 的
+  在途请求竞态与键盘可达性（focusId 回退、sr-only SheetTitle）。
+- **独立提示词两层三态（#89）**：新 `agent_profile_prompts` 表——无行=继承默认、
+  空正文=本 Agent 不注入、非空=覆盖；链页编辑本 Agent 覆盖、配置页只改默认；
+  「本默认作用于 N 个 Agent」影响面未知时拒绝保存；DELETE 幂等 204。
+- **静态产物契约（#90）**：文档/资产命名空间分离，缺失 chunk 一律 404+no-store
+  不再回退 HTML 长缓存；`/_pojun_build.txt` 内嵌前端 sha256 身份；BuildGuard
+  让换装后旧标签页自检过期并给可见恢复入口（mount/focus/60s 比对，自动重载仅
+  链页+无草稿+刚打开 15s 内一次，30s 冷却+抖动）；`/api` 精确注册不再 301 改写。
+- **应用内确认框（#91）**：ConfirmProvider（Promise 化）替换全部 10 处
+  window.confirm；危险确认按钮实心红、默认焦点落「取消」；浏览器压制弹窗不再
+  让操作静默失效；修 AlertDialogAction className 覆盖 bg-primary 无效的历史缺陷
+  （destructive-solid 变体）。
+
+### 修复：findings 收尾误报、更新限流与 UI 细节（#87/#97/#98/#105/#106）
+
+- **收尾「缺少详细报告」误报（#97）**：列表查询为性能不 SELECT report 列，导致
+  Report 恒空、报告齐全仍点名缺失；新增 FindingsMissingReport 专用查询
+  （btrim 显式带全空白字符集与 TrimSpace 对齐；duplicate/merged 不点名）。
+- **更新检查复用 GitHub token（#95/#98）**：selfupdate 复用 vulnintel 已配 token，
+  匿名 60/hour 限流不再打断一键更新与版本检查。
+- **独立提示词上限 65535、由接口下发（#87）**：llm_profiles CHECK 同步放宽；
+  技能描述不再按字符截断，速查块三态（described / name_only / absent）如实下发。
+- **模板下拉滚动（#105）**：Sheet 门户内 `--available-height` 不可靠导致下拉
+  不可滚，max-h 收敛修复。
+- **macOS PATH（#106）**：hosttools 启动时补 /usr/local/bin、/opt/homebrew/bin 等
+  常规路径，Homebrew 工具不再找不到。
+
 
 ## [0.4.123] - 2026-11-26
 ### 能力：资源自适应（opt-in，内部版 v0.9.73 下放）
