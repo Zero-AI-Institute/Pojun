@@ -4,6 +4,59 @@
 
 ## [Unreleased]
 
+## [0.4.128] - 2026-12-03
+
+### OPSEC 第二批：身份治理执行器层（内部版 v0.10.12–15 下放）
+
+- 新增 `opsec` 包：平台统一浏览器身份（UA 与 v0.4.126 提示词层模板同源）在
+  **执行器三层兜底**，模型忘带参数也不再裸奔：
+  - **命令改写**：guard PreToolUse 对 Bash/shell_open 的扫描器命令（nuclei/ffuf/
+    katana/arjun/sqlmap/nmap/gobuster/feroxbuster/dalfox）缺 UA 时注入平台统一 UA
+    ——命令位置识别（which/grep/pkill/rm 不改写；sudo/env/timeout/nohup 包装识别；
+    nmap 仅 -sC/-sV/--script 注入；dalfox 仅请求子命令注入；sqlmap 不加 --delay）；
+    显式带 UA 的命令原样放行，幂等。经 hook UpdatedInput 生效，拦截规则与审计都
+    看最终命令。`POJUN_IDENTITY_INJECT=off` 回滚。
+  - **curl/sqlmap 环境**：启动生成 `<data>/identity/.curlrc`（Windows 同写 `_curlrc`），
+    Bash/会话/job_start 子进程统一带 CURL_HOME + SQLMAP_AGENT；用户自定义 env
+    不得覆盖身份键。
+  - **原生 HTTP transport**：缺省头补齐浏览器身份（User-Agent/Accept-Language/
+    Sec-CH-UA 等，显式传参优先）——validate_finding/payment 探针不再以
+    Go-http-client 指纹出站。
+- **子进程凭据剥离**（内部版 v0.10.12 netegress 移植）：Bash/job_start 子进程
+  环境对显式键表（POJUN_PG_DSN/VAULT_KEY/JWT_KEY/PGPASSWORD/DATABASE_URL/
+  GITHUB_TOKEN/FOFA_KEY/各厂商 KEY）与 `_API_KEY/_TOKEN/_PASSWORD/_SECRET/_DSN`
+  后缀键做空值遮蔽/整键移除——第三方 PoC/脚本顺手 `env` 外带的面收掉；
+  代理/CA/路径类变量不受影响。`POJUN_CHILD_ENV_INHERIT_ALL=1` 回滚。
+- 守门测试：命令位置识别矩阵（12 例）/适用面守卫/幂等/off 开关/身份目录幂等/
+  凭据遮蔽值不外带/transport 显式 UA 保留/guard UpdatedInput 改写与审计，共 8 个。
+
+## [0.4.127] - 2026-12-03
+
+### 修复：扫描产出退化链（#129 / 内部版 v0.10.16 实测教训下放）
+
+- **前台超时纪律（根因）**：Bash 前台默认 120 秒，而硬尾巴此前的目录爆破模板
+  配 3 万行字典按 -rate 30 要跑 17 分钟——必然被掐，worker 拿着 2–3% 的碎片结果
+  写「无命中」，planner 据此放弃方向（实测最大产出杀手）。现在：硬尾巴新增
+  「前台超时纪律」段——预计超 90 秒的扫描一律 job_start 后台跑并轮询到进程终态、
+  先小字典（raft-small/技术栈裁剪）有信号再扩全量、超时截断的结果必须标注覆盖度
+  不算结论。
+- **sqlmap 慢扫口径修正**：v0.4.126 把 `--threads=1 --delay=1` 写成硬性必带——
+  内部版实测 `--delay` 会把 blind SQLi 取数拖到小时级。现在默认只保留 `--threads=1`，
+  `--delay` 默认不加（响应快的目标可提 `--threads=3`），确需慢扫的放 job_start 后台。
+- **planner「无命中核对」纪律**：收到「扫描无命中」fact 先核对时长/请求数/退出码/
+  字典覆盖度，覆盖存疑派一次完整复核意图（后台跑到终态），不据此 retire 方向；
+  前提核对不过度早停——出现 WAF/一次工具失败/还没换过向量不算前提失效，
+  必须先换一次本质不同的打法。
+- **同轮矩阵补类上限 2 条 + 纵深优先**：已有高价值入口（后台/上传点/注入参数）时
+  优先打穿，不再把预算摊成浅层铺面。
+- **worker 成单纪律**：真实触发到漏洞（响应差异/回显/回连确认）必须在本意图内
+  report_finding 成单——只写 fact 留给后续意图会随方向完成而丢失。
+- 新增 4 个守门测试把上述口径钉死（前台超时纪律/无命中核对/成单纪律/矩阵上限；
+  并断言 sqlmap 模板不得硬性注入 --delay）。
+- **go-mitmproxy v1.9.2 → v1.9.5（#128）**：修复 socks5 上游拨号失败时库内 nil conn
+  panic——panic 发生在库内部导致 ProxyPoolReportFail 拿不到事件、熔断计数恒 0、
+  坏代理永不熔断。traffic 包全量回归通过。
+
 ## [0.4.126] - 2026-12-01
 
 ### OPSEC P0：工具特征统一与载荷卫生（痕迹治理第一批）
