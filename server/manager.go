@@ -19,11 +19,14 @@ import (
 
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/chu0119/pojun/agent"
+	"github.com/chu0119/pojun/config"
 	pgdb "github.com/chu0119/pojun/db"
+	"github.com/chu0119/pojun/egress"
 	"github.com/chu0119/pojun/enrich"
 	"github.com/chu0119/pojun/guard"
 	"github.com/chu0119/pojun/intercept"
 	"github.com/chu0119/pojun/mihomo"
+	"github.com/chu0119/pojun/port_oast"
 	"github.com/chu0119/pojun/resource"
 	"github.com/chu0119/pojun/traffic"
 	"github.com/chu0119/pojun/vulnintel"
@@ -307,7 +310,9 @@ type Manager struct {
 	pg          *pgdb.DB
 	assets      *pgdb.AssetStore
 	traffic     *traffic.Traffic       // process-wide recording proxy (may be nil)
+	oast        *port_oast.OAST        // 带外回调监听器（config oast.enabled=false 时为 nil）
 	mihomo      *mihomo.Manager        // 本机 Clash.Meta 内核（订阅 YAML → mixed-port → 代理池入口）
+	transparent *egress.Transparent    // 透明代理转发：本地 SOCKS5 + iptables REDIRECT + DNS 远端解析（裸 socket 出站身份隐藏；config.json egress.transparent）
 	enrich      *enrich.Engine         // engine-side asset auto-completion (DNS/HTTP)
 	interceptor *intercept.Interceptor // user-configured tool-call interception rules
 	vulnintel   *vulnintel.Store       // public CVE/KEV intel store (agent search_vulns reads it)
@@ -386,6 +391,15 @@ func (m *Manager) RecorderAddr() string {
 		return ""
 	}
 	return m.traffic.ProxyAddr()
+}
+
+// OAST returns the out-of-band callback listener (nil unless config oast.enabled
+// and startup succeeded). Server.New wires it into the agent tool layer.
+func (m *Manager) OAST() *port_oast.OAST {
+	if m == nil {
+		return nil
+	}
+	return m.oast
 }
 
 // chooseRecorderAddr 优先使用配置端口；被占用时向后找空闲端口再打开录制代理。
@@ -792,6 +806,40 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			m.startRecordingProxy(tr)
 		}
 	}
+	// 透明代理转发（出站身份隐藏核心，config.json egress.transparent）：
+	// 本地 SOCKS5 承接工具代理流量，Linux 下 iptables REDIRECT 把裸 socket
+	// （nmap 半连接）与 DNS 查询也强截进代理链。与流量捕获并存：捕获管 HTTP
+	// 类流量的录制，透明代理管裸 socket/DNS 的出口强制。启动失败 fail-closed
+	// （m.transparent 保留非 Running 句柄，ProxyAddr 返回哨兵让请求失败）。
+	tc := config.Load().Egress.Transparent
+	if tc.Enabled {
+		ec := egress.TransparentConfig{
+			Enabled:       true,
+			ListenSocks5:  tc.ListenSocks5,
+			ListenTCP:     tc.ListenTCP,
+			ListenDNS:     tc.ListenDNS,
+			Upstream:      tc.Upstream,
+			RemoteDNS:     tc.RemoteDNS,
+			NetNS:         tc.NetNS,
+			ApplyIPTables: tc.ApplyIPTables,
+			ExcludeCIDRs:  tc.ExcludeCIDRs,
+		}
+		if strings.EqualFold(strings.TrimSpace(ec.Upstream), "mihomo") {
+			// upstream=mihomo：动态取当前 mihomo mixed-port（重启内核换端口也跟随，
+			// 但仅启动时解析一次；mihomo 未运行则保持 fail-closed）。
+			st := mihomoMgr.Status()
+			if !st.Running || st.Port <= 0 {
+				log.Printf("[egress] 透明代理 upstream=mihomo 但 mihomo 未运行：请先启动 Clash 内核或改用外部 socks5；透明代理 fail-closed（目标请求失败，不直连）")
+				ec.Upstream = ""
+			} else {
+				ec.Upstream = fmt.Sprintf("socks5://127.0.0.1:%d", st.Port)
+			}
+		}
+		m.transparent = egress.NewTransparent(ec)
+		if err := m.transparent.Open(); err != nil {
+			log.Printf("[egress] 透明代理转发启动失败（fail-closed，绝不回退直连）: %v", err)
+		}
+	}
 	// Asset auto-completion engine (§5): HTTP probes routed through the recording
 	// proxy (via m.ProxyAddr, which honors the traffic-capture toggle).
 	// 三段式流量模式。存量只有 traffic_capture bool：false→off，true→full
@@ -900,6 +948,32 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// 代理池主动健康检查：定时探测已启用上游，不通的立刻熔断。
 	// 间隔为 0 时关闭（设置项 proxypool_health_minutes）。
 	m.StartProxyPoolHealthCheck()
+	// 带外回调检测（OAST）：config oast.enabled=false（默认）时跳过。开启后只绑
+	// loopback（listen_addr 默认 127.0.0.1:16515），目标经操作员自建的隧道/端口
+	// 转发回连（external_base 配置公网入口）。启动失败只告警不阻塞主服务：
+	// agent 的 oast_token/oast_poll 调用时会返回未启用。
+	if cfg := config.Load().OAST; cfg.Enabled {
+		addr := strings.TrimSpace(cfg.ListenAddr)
+		if addr == "" {
+			addr = "127.0.0.1:16515"
+		}
+		o, err := port_oast.Open(m.pg, port_oast.Config{
+			ListenAddr:   addr,
+			ExternalBase: strings.TrimSpace(cfg.ExternalBase),
+			Zone:         strings.TrimSpace(cfg.Zone),
+		})
+		if err != nil {
+			log.Printf("[oast] 启动失败（agent 的 oast_token/oast_poll 将报未启用）: %v", err)
+		} else {
+			m.oast = o
+			o.SetCallbackHook(m.oastFindingDraft) // 回调命中 → 自动生成发现草稿
+			ext := o.ExternalBase()
+			if ext == "" {
+				ext = "未配置（仅 loopback 可达，同机验证）"
+			}
+			log.Printf("[oast] 带外回调监听已就绪：%s（外部回连地址 %s）", o.Addr(), ext)
+		}
+	}
 	return m, nil
 }
 
@@ -1311,6 +1385,15 @@ func (m *Manager) ProxyAddr() string {
 		}
 		return m.traffic.ProxyAddr()
 	}
+	// 透明代理转发开启（且捕获关闭）时：本地 SOCKS5 承接全部工具代理流量，
+	// Linux 下 iptables 同时强截裸 socket 与 DNS。开启但链路未就绪时
+	// fail-closed：返回哨兵让请求失败，绝不回退直连（身份隐藏优先）。
+	if t := m.transparent; t != nil {
+		if t.Running() {
+			return t.Socks5URL()
+		}
+		return strictEgressBlockProxy
+	}
 	// 捕获关闭时池仍然生效：直接从池里挑一个出口注入 Agent 的 HTTP_PROXY。
 	// 池空/全部熔断返回空串，回退全局代理或直连。
 	if m.traffic != nil {
@@ -1481,8 +1564,14 @@ func (m *Manager) Close() error {
 	if m.mihomo != nil {
 		_ = m.mihomo.Stop()
 	}
+	if m.transparent != nil {
+		_ = m.transparent.Close()
+	}
 	if m.traffic != nil {
 		m.traffic.Close()
+	}
+	if m.oast != nil {
+		_ = m.oast.Close()
 	}
 	return m.pg.Close()
 }
@@ -1524,7 +1613,7 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		TimeoutSeconds: pt.TimeoutSeconds, PlanHeartbeatSeconds: pt.PlanHeartbeatSeconds,
 		CoverageEnabled: pt.CoverageEnabled,
 		FirstRunAt:      unixOrZero(pt.FirstRunAt), DeadlineAt: unixOrZero(pt.DeadlineAt),
-		Store: store, Guard: guard.NewWithInterceptor(ic), notify: make(chan struct{}, 1),
+		Store: store, Guard: honeypotGuard(ic), notify: make(chan struct{}, 1),
 	}
 	t.autopilot.Store(pt.Autopilot)
 	return t
