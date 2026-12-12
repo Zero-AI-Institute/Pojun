@@ -3,8 +3,92 @@
 本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
 ## [Unreleased]
+## [0.4.135] - 2026-12-13
 
-## [0.4.133] - 2026-12-08
+### 安全：管理面加固（issue #34，内部版下放）
+
+四项彼此独立、默认全部关闭；不配置时行为与 v0.4.134 完全一致。入口在「系统 → 设置」。
+
+- **Host 白名单**：精确域名、`*.example.com`、IP 与 CIDR；保存前校验当前 Host
+  防自锁（可显式确认排除）；仅当来源为回环（同机反代）时采信 `X-Forwarded-Host`
+  （取最后一个非空值），远程直连来源伪造 XFH 无效；拒绝时不回显 Host。
+  安装器/健康检查依赖的根 `GET /api/health` 仅对回环来源保留豁免。
+- **路径前缀**：构建期 basePath 哨兵（`/__PJ_BASE__`）+ Go 服务期文本资源替换 +
+  前端 `withBase()`。前缀外一律 404，精确前缀 301 补斜杠，`Location` 自动补前缀，
+  SSE/长连接透传；关闭前缀时哨兵替换为空串。根 `/api/health` 仍可由回环来源探测。
+  CI 增加源码与产物两道 base-path 门禁（scripts/check-admin-base-path.sh）。
+- **TOTP 第二因子**：密码通过后先发 5 分钟不透明挑战票据，再验 6 位码或一次性
+  恢复码才签发 JWT；±1 时间窗、`last_used_step` 防重放、10 枚恢复码、5 次失败
+  作废挑战；启用/重绑/关闭/重生成恢复码均要求当前密码 + 当前因子，并轮换 JWT key。
+  状态在 `<data>/mfa/totp.json`（建议 0700/0600，启动时权限过宽告警），损坏时
+  fail-closed；工作区文件管理器禁止读/写/下载/删除/上传覆盖 MFA 状态，
+  诊断包与设置回显不含种子/恢复码。
+- **监听地址与 TLS 解耦**：off 模式可改地址、保存前试绑、`reset_https_addr`
+  真实删除回退到 `-addr`。
+- **工作区密钥面**：`config.json`/`initial-admin-password.txt`/`gh.env` 按
+  密钥文件处理（读/写/下载/列表/删除/上传全拦）。
+- **破窗**：`pojun-maint reset-admin-mfa`（删 TOTP + 轮换 jwt.key）、
+  `reset-admin-password --clear-mfa`、`reset-password.sh --clear-totp`。
+
+移植自内部版 v0.12.41（PR #37）。公开版适配：无 trusted_proxies 设置表，
+XFH 信任口径为「仅回环来源」；无 HttpOnly Cookie 认证体系，登录 token 仍走
+JSON body，MFA 挑战经 `pojun_mfa` Cookie 绑定 IP/UA；webui 前缀替换挂接在
+公开版 webuiHandler（文档与资产两条服务路径）。
+
+
+## [0.4.134] - 2026-12-13
+
+### 安全：范围控制 S 系列（内部版 S0–S2a 下放）+ IP 出口 P0
+
+把「智能体写的范围不等于授权」做成运行时硬边界。四道闸全部落地，授权只来自运营者。
+
+**范围状态模型（S1a）**：`task_scope.state` 四态——`approved`（授权）/`pending`
+（Agent 申请待批）/`coverage`（自动发现，只算覆盖统计）/`rejected`（已拒绝）。
+存量行默认 `approved` 不追溯撤销；升级后 Agent 新申请一律 `pending`，
+**批准前不进入授权基线、不参与连接放行**。goals 第 0 轮从任务描述提取的范围按
+`manual` 直接批准（它来自用户输入，不是 Agent 自主扩范围）。任务详情「测试范围」
+卡片显示状态并支持「批准 / 拒绝」（`POST /api/tasks/{id}/scope/{sid}/approve|reject`，
+仅 pending 可流转，409/404 区分）；拒绝后同值再次申请直接报错。
+
+**公司范围审批（S1b）**：`company_scope.state` 同模型；`add_company_scope` 落
+`pending` 并返回 `approval_pending`，未批准不参与资产归属；企业页可批准/拒绝
+（批准后同一事务内重算企业归属）。
+
+**范围默认收紧（S0）**：自动扩范围只认运营者已批准的基线（同根域/网段内），
+company 行不再放行任意域名、无网段不再放行任意 IP；`AddAgentScope` 拒绝公共后缀
+（`com`/`github.io` 等）与过宽网段（公网 IPv4 ≥/16、私网 ≥/8、IPv6 ≥/32）。
+worker 提示词与 goals 提示词改为「范围外目标（含 CNAME、跳转、外链新域）先申请再动手」。
+
+**请求前硬拦截（S0/S2）**：`http_request`/`session_login` 发送**之前**判
+`ScopeAllowsHost`，越界直接返回 `[scope_blocked]`，请求不打到目标；查询失败按
+范围外拒绝（fail-closed）。每次拦截记入越界台账。
+
+**写回与入库收紧（S0/S1b）**：`scopeGuardError` 恢复硬守卫——fact/finding 锚点
+只能是自有范围资产（继承范围默认只读，`scope_inherit_writes` 才放行），查询失败
+拒绝写入；放行的跨任务来源资产仍带归因提示。`insert_assets`/`add_intent` 写前过
+资产拦截闸门与已批准范围判定：命中 `.gov/.edu` 等规则不落库不派发；越界资产仍登记
+为全局资产但**不挂到任务**，改入隔离区 `task_asset_quarantine`（任务页「范围外资产」
+卡片可查看/移除）。
+
+**锚点语义收紧 + 越界记账（S2a）**：`exploration_anchors` 只表示「观察到过」，
+不再当授权——覆盖度/未测资产/主机候选的锚点分支统一按已批准/覆盖范围过滤（老任务
+无范围行时兼容放行）。新增 `scope_violations` 越界台账（http_scope/asset_quarantine/
+intent_anchor），`GET /api/tasks/{id}/scope-violations` 返回最近记录与 24h 计数，
+graph_overview 出现「越界尝试=N（方向错误）」提醒 planner 纠偏。
+
+**IP 出口 P0**：删除启动时「本机 Clash 自动接管」（`proxypool_auto_local` 已移除，
+出口只能是运营者明确添加的线路，页面「检测本机代理」保留）；代理池**已配置**但全部
+线路不可用时，无论是否严格出口都失败关闭（MITM 上游与工具出口统一 `pool-block`，
+真实 IP 不再静默直连）；健康检查保持测出口 IP（ipify），回显解析支持 IPv4/IPv6/JSON。
+
+**顺带修复**：`ParseScopeInput` 对 kind=ip 接受同义主机掩码 CIDR（/32、/128）——
+目标清单与重跑还原按 Net 回填单 IP 时不再整批失败；退役意图理由引用平台范围拒绝
+标记（`[scope_blocked]` 等）时按前提失效接受。
+
+移植自内部版 v0.12.40–v0.12.44（S0=9d7ffa9e / S1a=8e4fa9c7 / S1b=1e453733 /
+S2a=469ce3de），适配公开版底座：跨任务出口闸（`scope_egress_gate`）为内部版
+独立功能，未随本批下放，后续单独评估。
+
 
 ## [0.4.133] - 2026-12-08
 

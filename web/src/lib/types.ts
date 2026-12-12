@@ -508,10 +508,24 @@ export interface TaskScopeRow {
   net?: string;
   value?: string;
   source: "auto" | "agent" | "manual";
+  /** S1：approved 才进入授权白名单；pending 等待运营者处理；coverage 只做统计。 */
+  state?: "approved" | "pending" | "coverage" | "rejected";
   reason?: string;
 }
 
 export type CompanyScopeKind = "domain" | "ip" | "cidr" | "icp" | "keyword";
+
+/** S1b：越界资产隔离区条目（资产只登记为全局，不挂到任务）。 */
+export interface TaskQuarantineRow {
+  id: number;
+  task_id: number;
+  asset_id: number;
+  asset_type: string;
+  asset_label: string;
+  tool: string;
+  reason: string;
+  created_at: string;
+}
 
 // 新增企业时提交的结构化资产范围规则。
 export interface CompanyScopeRule {
@@ -538,6 +552,7 @@ export interface ScopeRow {
   net?: string; // kind=ip|cidr 时有值
   value?: string; // kind=icp|keyword 时可能由后端直接返回
   raw: string; // 原始用户输入，用于显示和回填
+  state?: "approved" | "pending" | "rejected";
   reason?: string;
 }
 
@@ -2815,6 +2830,40 @@ export interface TLSACMEConfig {
   tls_addr: string;
 }
 
+export interface MFAStatus {
+  enabled: boolean;
+  bound_at?: string;
+  recovery_codes_remaining: number;
+}
+
+export interface AdminHardening {
+  path_prefix_enabled: boolean;
+  path_prefix: string;
+  host_allow_enabled: boolean;
+  host_allowlist: string;
+  /** 本次请求的有效 Host（已去端口/小写）；用于自锁提示。 */
+  current_host?: string;
+  /** 前缀是否已在运行期生效（关闭时为 false）。 */
+  prefix_effective?: boolean;
+}
+
+export interface MFAStatus {
+  enabled: boolean;
+  bound_at?: string;
+  recovery_codes_remaining: number;
+}
+
+export interface AdminHardening {
+  path_prefix_enabled: boolean;
+  path_prefix: string;
+  host_allow_enabled: boolean;
+  host_allowlist: string;
+  /** 本次请求的有效 Host（已去端口/小写）；用于自锁提示。 */
+  current_host?: string;
+  /** 前缀是否已在运行期生效（关闭时为 false）。 */
+  prefix_effective?: boolean;
+}
+
 export interface TLSSettings {
   mode: TLSMode;
   https_addr: string;
@@ -2875,6 +2924,8 @@ export interface TLSStatusResp {
   listen_addr: string;
   urls: string[];
   firewall: TLSFirewallStatus;
+  /** 容器部署（存在 /.dockerenv）：改监听端口需同步 compose ports。 */
+  containerized?: boolean;
 }
 
 // ---- 知识库（KB v2）----
