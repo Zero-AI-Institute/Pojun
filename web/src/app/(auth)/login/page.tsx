@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
+import { LanguageSwitcher } from "@/components/console/language-switcher";
 import { AlertTriangle, ShieldHalf } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogT
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n/i18n-provider";
 import { withBase } from "@/lib/base-path";
 import { auth } from "@/lib/auth";
 
@@ -21,6 +23,7 @@ import { auth } from "@/lib/auth";
 //   2. v0.4.43 视觉升级：双层动画光晕背景 + 玻璃拟态卡片 + 入场动画 +
 //      微交互（输入聚焦光晕、按钮渐变），全部纯 CSS 不引入外部资源。
 export default function LoginPage() {
+  const { t, tf } = useT();
   const router = useRouter();
   const [password, setPassword] = useState("");
   // 第二因子阶段：密码只在 React state 里，切换阶段即清空。
@@ -62,7 +65,7 @@ export default function LoginPage() {
       .then(({ initialized }) => {
         if (!initialized) router.replace("/setup");
       })
-      .catch(() => setError("无法连接到后端服务"))
+      .catch(() => setError(t("auth.login.connFailed")))
       .finally(() => setChecking(false));
   }, [router]);
 
@@ -78,22 +81,22 @@ export default function LoginPage() {
 
   function describeLoginError(e: unknown, mfaStage: boolean): string {
     const err = e as Error & { status?: number };
-    if (!err.status) return "无法连接到后端服务，请确认服务已启动";
-    if (err.status === 429) return err.message || "尝试过于频繁，账号已临时锁定，请稍后再试";
-    if (err.status === 503) return err.message || "第二因子状态不可用，请稍后重试";
+    if (!err.status) return t("auth.login.connFailed");
+    if (err.status === 429) return err.message || t("auth.login.rateLimited");
+    if (err.status === 503) return err.message || t("auth.login.mfaUnavailable");
     if (mfaStage) {
-      return err.status === 401 ? err.message || "验证码或恢复码错误" : err.message || "验证失败，请稍后再试";
+      return err.status === 401 ? err.message || t("auth.login.wrongCode") : err.message || tf("auth.login.verifyFailed", "验证失败，请稍后再试");
     }
-    if (err.status === 403 && err.message.includes("未初始化")) return "密码尚未初始化，请先完成首次设置";
-    if (err.status === 401) return "用户名或密码错误";
-    return err.message || "登录失败，请稍后再试";
+    if (err.status === 403 && err.message.includes("未初始化")) return t("auth.login.notInitialized");
+    if (err.status === 401) return t("auth.login.wrongCredentials");
+    return err.message || tf("auth.login.failed", "登录失败，请稍后再试");
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (stage === "password") {
       if (!agreed) {
-        setError("请先阅读并同意《安全与合规声明》");
+        setError(tf("auth.login.mustAgree", "请先阅读并同意《安全与合规声明》"));
         return;
       }
       setLoading(true);
@@ -106,7 +109,7 @@ export default function LoginPage() {
           return;
         }
         if (!r.token) {
-          setError("登录响应异常，请稍后重试");
+          setError(tf("auth.login.badResponse", "登录响应异常，请稍后重试"));
           return;
         }
         finishLogin(r.token, r.must_change_password);
@@ -120,7 +123,7 @@ export default function LoginPage() {
 
     const payload = recoveryMode ? { recovery_code: recoveryCode.trim() } : { code: code.trim() };
     if (recoveryMode ? !payload.recovery_code : !/^\d{6}$/.test(payload.code ?? "")) {
-      setError(recoveryMode ? "请输入恢复码" : "请输入 6 位验证码");
+      setError(recoveryMode ? tf("auth.login.needRecovery", "请输入恢复码") : tf("auth.login.needTotp", "请输入 6 位验证码"));
       return;
     }
     setLoading(true);
@@ -142,7 +145,7 @@ export default function LoginPage() {
       <div role="status" className="flex min-h-dvh items-center justify-center text-muted-foreground">
         <div className="flex items-center gap-3">
           <ShieldHalf className="size-5 animate-pulse text-primary" />
-          正在检查登录状态…
+          {t("auth.login.checking")}
         </div>
       </div>
     );
@@ -150,6 +153,9 @@ export default function LoginPage() {
 
   return (
     <div className="relative flex min-h-dvh flex-col items-center justify-center overflow-hidden p-6">
+      <div className="absolute right-4 top-4 z-10">
+        <LanguageSwitcher />
+      </div>
       {/* 背景：双层动画光晕 + 细网格 + 底部渐隐 */}
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="absolute inset-0 bg-background" />
@@ -202,9 +208,9 @@ export default function LoginPage() {
               </svg>
             </div>
             <div>
-              <h1 className="font-semibold text-2xl tracking-tight">控制台登录</h1>
+              <h1 className="font-semibold text-2xl tracking-tight">{t("auth.login.consoleTitle")}</h1>
               <p className="mt-1.5 text-muted-foreground text-sm">
-                {stage === "totp" ? "两步验证" : "仅限授权运维人员访问"}
+                {stage === "totp" ? t("auth.login.title") : t("auth.login.subtitle")}
               </p>
             </div>
           </div>
@@ -213,7 +219,7 @@ export default function LoginPage() {
             {stage === "password" ? (
               <>
                 <div className="space-y-1.5">
-                  <Label htmlFor="username" className="text-muted-foreground text-xs">用户名</Label>
+                  <Label htmlFor="username" className="text-muted-foreground text-xs">{t("auth.login.username")}</Label>
                   <Input
                     id="username"
                     value="POJUN"
@@ -222,7 +228,7 @@ export default function LoginPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="password" className="text-muted-foreground text-xs">密码</Label>
+                  <Label htmlFor="password" className="text-muted-foreground text-xs">{t("auth.login.password")}</Label>
                   <div className="relative">
                     <Input
                       id="password"
@@ -252,13 +258,13 @@ export default function LoginPage() {
                     className="mt-0.5"
                   />
                   <Label htmlFor="agree-terms" className="font-normal text-muted-foreground text-sm leading-relaxed">
-                    我已阅读并同意
+                    {t("auth.login.agree")}
                     <button
                       type="button"
                       onClick={() => setTermsOpen(true)}
                       className="mx-0.5 font-medium text-primary underline-offset-4 hover:underline"
                     >
-                      《安全与合规声明》
+                      {t("auth.login.termsLink")}
                     </button>
                   </Label>
                 </div>
@@ -267,7 +273,7 @@ export default function LoginPage() {
               <>
                 <div className="space-y-1.5">
                   <Label htmlFor="totp-code" className="text-muted-foreground text-xs">
-                    {recoveryMode ? "恢复码" : "两步验证码"}
+                    {recoveryMode ? t("auth.login.recoveryCode") : t("auth.login.totp")}
                   </Label>
                   {recoveryMode ? (
                     <Input
@@ -294,8 +300,8 @@ export default function LoginPage() {
                   )}
                   <p className="text-muted-foreground text-xs">
                     {recoveryMode
-                      ? "恢复码只能使用一次；用尽后请在设置页重新生成。"
-                      : "请输入身份验证器中的 6 位验证码，前后各 30 秒内有效。"}
+                      ? t("auth.login.recoveryHint")
+                      : t("auth.login.totpHint")}
                   </p>
                 </div>
                 <div className="flex items-center justify-between text-xs">
@@ -307,7 +313,7 @@ export default function LoginPage() {
                     }}
                     className="font-medium text-primary underline-offset-4 hover:underline"
                   >
-                    {recoveryMode ? "使用验证器验证码" : "使用恢复码"}
+                    {recoveryMode ? t("auth.login.useAuthenticator") : t("auth.login.useRecovery")}
                   </button>
                   <button
                     type="button"
@@ -319,7 +325,7 @@ export default function LoginPage() {
                     }}
                     className="text-muted-foreground underline-offset-4 hover:underline"
                   >
-                    返回密码登录
+                    {t("auth.login.backToPassword")}
                   </button>
                 </div>
               </>
@@ -342,19 +348,19 @@ export default function LoginPage() {
               {loading ? (
                 <span className="flex items-center gap-2">
                   <span className="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                  {stage === "totp" ? "验证中…" : "登录中…"}
+                  {stage === "totp" ? t("auth.login.verifying") : t("auth.login.signingIn")}
                 </span>
               ) : stage === "totp" ? (
-                "验 证"
+                t("auth.login.verifyBtn")
               ) : (
-                "登 录"
+                t("auth.login.submit")
               )}
             </Button>
           </form>
         </div>
 
         <p className="mt-6 text-center text-muted-foreground/60 text-xs">
-          连续登录失败会触发临时锁定
+          {t("auth.login.restricted")}
         </p>
       </div>
 
@@ -364,7 +370,7 @@ export default function LoginPage() {
             <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
               <AlertTriangle className="size-5" />
             </div>
-            <DialogTitle className="text-base">安全与合规声明</DialogTitle>
+            <DialogTitle className="text-base">{t("auth.login.terms")}</DialogTitle>
           </DialogHeader>
           <div
             ref={termsBodyRef}
@@ -400,7 +406,7 @@ export default function LoginPage() {
                   setError("");
                 }}
               >
-                我已阅读并同意
+                {t("auth.login.agree")}
               </Button>
             </DialogClose>
           </DialogFooter>

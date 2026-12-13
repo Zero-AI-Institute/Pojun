@@ -23,6 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n/i18n-provider";
 import type { HostenvStatus, HostTool, InstallJob, ProxyCheckResult } from "@/lib/types";
 
 import { HostFixSheet } from "./host-fix-sheet";
@@ -75,6 +76,7 @@ const CATEGORY_LABEL: Record<HostTool["category"], string> = {
 // 宿主环境:工具体检。二进制部署形态下系统里装了什么,agent 就能经 Bash
 // 直接调什么;此页把家底显式化,缺失项可一键安装(由特权助手 pojun-hostd 执行)。
 export default function HostEnvPage() {
+  const { t, tf } = useT();
   const [inv, setInv] = React.useState<HostenvStatus | null>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [proxyInput, setProxyInput] = React.useState("");
@@ -153,7 +155,7 @@ export default function HostEnvPage() {
     setSavingProxy(true);
     try {
       await api.setSettings({ install_proxy: proxyInput.trim() });
-      toast.success("装机代理已保存");
+      toast.success(tf("he.proxySaved", "装机代理已保存"));
       refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "保存失败");
@@ -296,23 +298,23 @@ export default function HostEnvPage() {
         <CardHeader className="flex-row items-center justify-between">
           <div>
             <CardTitle className="flex items-center gap-2 text-sm">
-              <MonitorCog className="size-4" /> 宿主工具体检
+              <MonitorCog className="size-4" /> {t("he.title")}
             </CardTitle>
             <CardDescription className="mt-1">
-              系统里有这些工具,Agent 就能直接调用;派任务选手段时会以这份清单为准。
+              {t("he.subtitle")}
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
             {inv && (
               <Badge variant={inv.deploy_mode === "docker" ? "secondary" : "outline"}>
-                {inv.deploy_mode === "docker" ? "Docker 容器" : "宿主二进制"}
+                {inv.deploy_mode === "docker" ? t("he.dockerMode") : t("he.hostMode")}
               </Badge>
             )}
             {/* AI 诊断修复（issue #104）：让 hostfix agent 读体检、自动装缺失项。
                 与「一键装齐」并列——一键装齐装全部，AI 修复按修复价值挑着装并解释失败。 */}
             {inv && (
               <Button size="sm" variant="outline" onClick={() => setFixOpen(true)}>
-                <WrenchIcon /> AI 诊断修复
+                <WrenchIcon /> {t("he.aiFix")}
               </Button>
             )}
             {installerReady && missingInstallable.length > 0 && (
@@ -323,11 +325,11 @@ export default function HostEnvPage() {
                 onClick={() => installMany(missingInstallable)}
               >
                 {installing ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
-                一键安装缺失（{missingInstallable.length}）
+                {tf("he.installMissingN", "一键安装缺失（{n}）", { n: missingInstallable.length })}
               </Button>
             )}
             <Button size="sm" variant="outline" onClick={refresh}>
-              <RefreshCwIcon /> 刷新
+              <RefreshCwIcon /> {t("common.refresh")}
             </Button>
           </div>
         </CardHeader>
@@ -343,7 +345,7 @@ export default function HostEnvPage() {
               <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <Label htmlFor="install-proxy" className="text-sm">
-                    装机代理
+                    {tf("he.proxy", "装机代理")}
                   </Label>
                   <div className="flex items-center gap-2">
                     {proxyCheck && (
@@ -382,7 +384,7 @@ export default function HostEnvPage() {
                     disabled={!loaded || testingProxy}
                   >
                     {testingProxy ? <Loader2Icon className="animate-spin" /> : <PlugIcon />}
-                    测试
+                    {t("llm.test")}
                   </Button>
                   <Button
                     type="button"
@@ -391,7 +393,7 @@ export default function HostEnvPage() {
                     onClick={saveProxy}
                     disabled={!loaded || savingProxy}
                   >
-                    保存
+                    {t("common.save")}
                   </Button>
                 </div>
                 {proxyCheck && !proxyCheck.ok && (
@@ -439,10 +441,10 @@ export default function HostEnvPage() {
               )}
 
               <p className="text-muted-foreground text-sm">
-                可用 <span className="font-medium text-foreground">{available.length}</span> / {inv?.tools.length ?? 0}
+                {t("he.availablePrefix")} <span className="font-medium text-foreground">{available.length}</span> / {inv?.tools.length ?? 0}
                 {missing.length > 0 && (
                   <span className="ml-3">
-                    缺失 {missing.length} 项{installerReady && "，可一键安装"}
+                    {tf("he.missingN", "缺失 {n} 项", { n: missing.length })}{installerReady ? tf("he.canInstall", "，可一键安装") : ""}
                   </span>
                 )}
               </p>
@@ -486,7 +488,7 @@ export default function HostEnvPage() {
                                 installMany(g.tools.filter((t) => !t.available && t.installable))
                               }
                             >
-                              装齐本组
+                              {tf("he.installGroup", "装齐本组")}
                             </Button>
                           )}
                       </div>
@@ -494,11 +496,11 @@ export default function HostEnvPage() {
                         <Table>
                           <TableHeader>
                             <TableRow>
-                              <TableHead className="w-32">工具</TableHead>
-                              <TableHead>用途</TableHead>
-                              <TableHead className="w-24">状态</TableHead>
-                              <TableHead>安装方式 / 提示</TableHead>
-                              <TableHead className="w-28 text-right">操作</TableHead>
+                              <TableHead className="w-32">{t("he.colTool")}</TableHead>
+                              <TableHead>{t("he.colUsage")}</TableHead>
+                              <TableHead className="w-24">{t("common.status")}</TableHead>
+                              <TableHead>{t("he.colMethod")}</TableHead>
+                              <TableHead className="w-28 text-right">{t("common.actions")}</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
@@ -507,7 +509,7 @@ export default function HostEnvPage() {
                                 <TableCell className="font-mono text-sm">{t.bin}</TableCell>
                                 <TableCell className="text-muted-foreground text-sm">{t.purpose}</TableCell>
                                 <TableCell>
-                                  {t.available ? <Badge>可用</Badge> : <Badge variant="outline">缺失</Badge>}
+                                  {t.available ? <Badge>{tf("he.available", "可用")}</Badge> : <Badge variant="outline">{tf("he.missing", "缺失")}</Badge>}
                                 </TableCell>
                                 <TableCell className="text-muted-foreground text-xs">
                                   {t.available ? (
@@ -563,7 +565,7 @@ export default function HostEnvPage() {
           <CardHeader className="flex-row items-center justify-between">
             <div className="min-w-0 flex-1">
               <CardTitle className="flex items-center gap-2 text-sm">
-                <TerminalIcon className="size-4" /> 安装进度
+                <TerminalIcon className="size-4" /> {t("he.progress")}
               </CardTitle>
               <CardDescription className="mt-2 flex flex-wrap items-center gap-1.5">
                 {Object.values(jobsByTool)

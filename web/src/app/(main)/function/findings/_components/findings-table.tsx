@@ -39,6 +39,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { statusMeta } from "@/lib/status";
 import type { ActiveFindingRetest, Finding, FindingStatus, Severity } from "@/lib/types";
+import { useT } from "@/lib/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 
 export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
@@ -132,6 +133,7 @@ export function FindingsTable({
   onDelete,
   selectAllLabel = "选择当前页全部",
 }: FindingsTableProps) {
+  const { t } = useT();
   const selectableIds = items.map((finding) => finding.finding_id).filter((id): id is string => Boolean(id));
   const selectedCount = selectableIds.filter((id) => selectedIds.has(id)).length;
   let headerChecked: boolean | "indeterminate" = false;
@@ -154,13 +156,13 @@ export function FindingsTable({
             />
           </TableHead>
           <TableHead className="w-8" />
-          <TableHead className="w-20">严重度</TableHead>
-          <TableHead>漏洞名称</TableHead>
-          <TableHead className="hidden w-44 md:table-cell">资产</TableHead>
-          <TableHead className="w-28">状态</TableHead>
-          <TableHead className="hidden w-48 md:table-cell">所属任务</TableHead>
-          <TableHead className="hidden w-24 md:table-cell">时间</TableHead>
-          <TableHead className="hidden w-48 md:table-cell">操作</TableHead>
+          <TableHead className="w-20">{t("findings.col.severity")}</TableHead>
+          <TableHead>{t("findings.col.name")}</TableHead>
+          <TableHead className="hidden w-44 md:table-cell">{t("findings.col.asset")}</TableHead>
+          <TableHead className="w-28">{t("common.status")}</TableHead>
+          <TableHead className="hidden w-48 md:table-cell">{t("findings.col.task")}</TableHead>
+          <TableHead className="hidden w-24 md:table-cell">{t("findings.col.time")}</TableHead>
+          <TableHead className="hidden w-48 md:table-cell">{t("common.actions")}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -208,13 +210,13 @@ export function FindingsTable({
                         className="truncate font-medium hover:text-primary hover:underline"
                         title="查看发现详情"
                       >
-                        {f.name || f.vulnclass || "未分类"}
+                        {f.name || f.vulnclass || t("findings.unclassified")}
                       </Link>
                     ) : (
-                      <span className="truncate font-medium">{f.name || f.vulnclass || "未分类"}</span>
+                      <span className="truncate font-medium">{f.name || f.vulnclass || t("findings.unclassified")}</span>
                     )}
                     <span className="truncate text-muted-foreground text-xs">{f.summary}</span>
-                    <Badge variant="outline">流量证据 {f.traffic_count ?? 0} 条</Badge>
+                    <Badge variant="outline">{t("findings.trafficEvidence")} {f.traffic_count ?? 0}</Badge>
                   </div>
                 </TableCell>
                 <TableCell className="hidden md:table-cell">
@@ -246,7 +248,7 @@ export function FindingsTable({
                       <SelectContent position="popper" align="end">
                         {FINDING_STATUSES.map((st) => (
                           <SelectItem key={st} value={st}>
-                            {statusMeta("finding", st).label}
+                            {t(`status.finding.${st}`)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -282,22 +284,22 @@ export function FindingsTable({
                   <div className="flex items-center gap-1">
                     {retest ? (
                       <Button asChild size="sm" variant="ghost">
-                        <Link href={`/chat?c=${retest.conversation_id}`} title="查看正在进行的复测会话">
+                        <Link href={`/chat?c=${retest.conversation_id}`} title={t("findings.retestingTitle")}>
                           <Spinner data-icon="inline-start" />
-                          复测中
+                          {t("findings.retesting")}
                         </Link>
                       </Button>
                     ) : null}
                     {!retest && f.finding_id && !f.inherited ? (
-                      <Button size="sm" variant="ghost" onClick={() => onRetest(f)} title="在独立会话中复测该漏洞">
+                      <Button size="sm" variant="ghost" onClick={() => onRetest(f)} title={t("findings.retestTitle")}>
                         <RotateCcwIcon data-icon="inline-start" />
-                        复测
+                        {t("findings.retest")}
                       </Button>
                     ) : null}
                     {f.finding_id && f.task_id && (
                       <Button size="sm" variant="ghost" onClick={() => onDeepen(f)}>
                         <FlaskConicalIcon data-icon="inline-start" />
-                        深入
+                        {t("findings.deepen")}
                       </Button>
                     )}
                     {f.finding_id && (
@@ -307,7 +309,7 @@ export function FindingsTable({
                             size="icon"
                             variant="ghost"
                             className="size-7 text-muted-foreground hover:text-destructive"
-                            aria-label="删除漏洞"
+                            aria-label={t("findings.deleteFinding")}
                           >
                             <Trash2Icon className="size-4" />
                           </Button>

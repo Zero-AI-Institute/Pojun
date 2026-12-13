@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { StatHero } from "@/components/stat-hero";
+import { taskStatusView } from "@/lib/status";
 
 import Link from "next/link";
 
@@ -138,6 +140,7 @@ import type {
   TaskCategory,
   TaskStatus,
 } from "@/lib/types";
+import { useT } from "@/lib/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 import { BatchCreateDialog } from "./_components/batch-create-dialog";
 
@@ -326,14 +329,14 @@ function fmtDateTime(unix?: number): string {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-const STATUS_OPTIONS: { value: TaskStatus; label: string }[] = [
-  { value: "created", label: "已创建" },
-  { value: "queued", label: "排队中" },
-  { value: "running", label: "运行中" },
-  { value: "paused", label: "已暂停" },
-  { value: "done", label: "已完成" },
-  { value: "failed", label: "失败" },
-  { value: "timeout", label: "已超时" },
+const STATUS_OPTIONS: { value: TaskStatus }[] = [
+  { value: "created" },
+  { value: "queued" },
+  { value: "running" },
+  { value: "paused" },
+  { value: "done" },
+  { value: "failed" },
+  { value: "timeout" },
 ];
 
 // Select 不接受空字符串 value,所以「无分类」在筛选器、新建表单和批量移动里
@@ -344,6 +347,12 @@ const UNCATEGORIZED_VALUE = "uncategorized";
 // (done/failed/timeout 为终态);paused 才可继续。行内按钮与批量控制共用此判断,
 // 两边不会出现一个可点、另一个不可点的分歧。
 const PAUSABLE_STATUSES = new Set<TaskStatus>(["created", "queued", "running"]);
+
+// taskEffectiveStatus：created_only（只登记未开跑）是独立视图状态，优先于 paused/status。
+function taskEffectiveStatus(task: Task): string {
+  if (task.created_only) return "created_only";
+  return task.paused && PAUSABLE_STATUSES.has(task.status) ? "paused" : task.status;
+}
 const ARCHIVABLE_STATUSES = new Set<TaskStatus>(["paused", "done", "failed", "timeout"]);
 
 function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
@@ -401,6 +410,7 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
 }
 
 export default function TasksPage() {
+  const { t, tf } = useT();
   const [activeTab, setActiveTab] = React.useState("current");
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [categories, setCategories] = React.useState<TaskCategory[]>([]);
@@ -956,14 +966,46 @@ export default function TasksPage() {
   }, []);
 
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-5">
+      <StatHero
+        eyebrow={t("tasks.eyebrow")}
+        title={t("tasks.title")}
+        description={t("tasks.description")}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+          <BatchCreateDialog onCreated={refreshCategoriesAndTasks} />
+          <CreateTaskSheet
+            tasks={tasks}
+            categories={categories}
+            onCreated={refreshCategoriesAndTasks}
+            onCategoriesChanged={refreshCategoriesAndTasks}
+          />
+          </div>
+        }
+        stats={[
+          { label: t("tasks.running"), value: tasks.filter((t) => taskEffectiveStatus(t) === "running").length },
+          { label: t("tasks.queued"), value: tasks.filter((t) => taskEffectiveStatus(t) === "queued").length },
+          {
+            label: t("tasks.table.findings"),
+            value: tasks.reduce(
+              (n, t) =>
+                n +
+                (t.findings?.critical ?? 0) +
+                (t.findings?.high ?? 0) +
+                (t.findings?.medium ?? 0) +
+                (t.findings?.low ?? 0),
+              0,
+            ),
+          },
+        ]}
+      />
       {cleanupJobs.length > 0 && (
         <CleanupBanner jobs={cleanupJobs} retrying={retryingCleanup} onRetry={retryCleanup} />
       )}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
-      <TabsList className="mx-4 lg:mx-6">
-        <TabsTrigger value="current">当前任务</TabsTrigger>
-        <TabsTrigger value="archived">已归档</TabsTrigger>
+      <TabsList variant="line" className="mb-1">
+        <TabsTrigger value="current">{t("tasks.tab.current")}</TabsTrigger>
+        <TabsTrigger value="archived">{t("tasks.tab.archived")}</TabsTrigger>
       </TabsList>
       <TabsContent value="current">
         <Card>
@@ -972,7 +1014,7 @@ export default function TasksPage() {
               <div className="relative w-full sm:max-w-xs">
                 <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  placeholder="搜索描述 / 目标 / ID"
+                  placeholder={tf("tasks.searchPlaceholder", "搜索描述 / 目标 / ID")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   className="pl-8"
@@ -981,7 +1023,7 @@ export default function TasksPage() {
                   <button
                     type="button"
                     onClick={() => setQuery("")}
-                    aria-label="清除搜索"
+                    aria-label={tf("tasks.clearSearch", "清除搜索")}
                     className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   >
                     <XIcon className="size-4" />
@@ -990,14 +1032,14 @@ export default function TasksPage() {
               </div>
               <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as TaskStatus | "all")}>
                 <SelectTrigger className="w-36">
-                  <SelectValue placeholder="状态" />
+                  <SelectValue placeholder={t("common.status")} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="all">全部状态</SelectItem>
+                    <SelectItem value="all">{tf("tasks.filter.allStatuses", "全部状态")}</SelectItem>
                     {STATUS_OPTIONS.map((s) => (
                       <SelectItem key={s.value} value={s.value}>
-                        {s.label}
+                        {tf(`status.task.${s.value}`, "")}
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -1005,12 +1047,12 @@ export default function TasksPage() {
               </Select>
               <Select value={categoryFilter} onValueChange={setCategoryFilter}>
                 <SelectTrigger className="w-40">
-                  <SelectValue placeholder="任务分类" />
+                  <SelectValue placeholder={tf("tasks.filter.category", "任务分类")} />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    <SelectItem value="all">全部分类</SelectItem>
-                    <SelectItem value={UNCATEGORIZED_VALUE}>未分类</SelectItem>
+                    <SelectItem value="all">{tf("tasks.filter.allCategories", "全部分类")}</SelectItem>
+                    <SelectItem value={UNCATEGORIZED_VALUE}>{tf("tasks.uncategorized", "未分类")}</SelectItem>
                     {categories.map((category) => (
                       <SelectItem key={category.id} value={String(category.id)}>
                         {category.name}
@@ -1024,9 +1066,9 @@ export default function TasksPage() {
               </span>
               {selectedIds.size > 0 && (
                 <>
-                  <span className="text-xs tabular-nums">已选 {selectedIds.size} 个</span>
+                  <span className="text-xs tabular-nums">{tf("tasks.selectedCount", "已选 {n} 个", { n: selectedIds.size })}</span>
                   <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-                    取消选择
+                    {tf("tasks.clearSelection", "取消选择")}
                   </Button>
                   {pausableTaskIDs.length > 0 && (
                     <Button
@@ -1040,7 +1082,7 @@ export default function TasksPage() {
                       ) : (
                         <PauseIcon data-icon="inline-start" />
                       )}
-                      暂停 {pausableTaskIDs.length}
+                      {t("tasks.control.pause")} {pausableTaskIDs.length}
                     </Button>
                   )}
                   {resumableTaskIDs.length > 0 && (
@@ -1055,7 +1097,7 @@ export default function TasksPage() {
                       ) : (
                         <PlayIcon data-icon="inline-start" />
                       )}
-                      继续 {resumableTaskIDs.length}
+                      {t("tasks.control.resume")} {resumableTaskIDs.length}
                     </Button>
                   )}
                   {archivableTaskIDs.length > 0 && (
@@ -1065,7 +1107,7 @@ export default function TasksPage() {
                       trigger={
                         <Button size="sm" variant="outline">
                           <ArchiveIcon data-icon="inline-start" />
-                          归档 {archivableTaskIDs.length}
+                          {tf("tasks.archiveN", "归档 {n}", { n: archivableTaskIDs.length })}
                         </Button>
                       }
                     />
@@ -1099,23 +1141,22 @@ export default function TasksPage() {
               llmReady === false ? (
                 // 冷启动第一屏：没配 LLM 时空列表只会让人茫然——直接给出下一步。
                 <div className="mx-4 flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed py-16 text-center lg:mx-6">
-                  <p className="font-medium text-sm text-foreground">先配置 LLM 通道，再创建第一个任务</p>
+                  <p className="font-medium text-sm text-foreground">{tf("tasks.emptyNoLLMTitle", "先配置 LLM 通道，再创建第一个任务")}</p>
                   <p className="text-muted-foreground max-w-md text-sm">
-                    探索由 LLM 多 Agent 驱动：没有可用通道，任务创建后也无法推进。
-                    支持 Anthropic / OpenAI / 任意 OpenAI 兼容网关，建议配 ≥2 个通道开启轮询。
+                    {tf("tasks.emptyNoLLMBody", "探索由 LLM 多 Agent 驱动：没有可用通道，任务创建后也无法推进。支持 Anthropic / OpenAI / 任意 OpenAI 兼容网关，建议配 ≥2 个通道开启轮询。")}
                   </p>
                   <Button asChild size="sm">
-                    <Link href="/system/llm">去配置 LLM</Link>
+                    <Link href="/system/llm">{tf("tasks.goConfigureLLM", "去配置 LLM")}</Link>
                   </Button>
                 </div>
               ) : (
                 <div className="mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-muted-foreground text-sm lg:mx-6">
-                  暂无任务，点击右上角「新建任务」开始。
+                  {tf("tasks.emptyNoTasks", "暂无任务，点击右上角「新建任务」开始。")}
                 </div>
               )
             ) : filtered.length === 0 ? (
               <div className="mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-muted-foreground text-sm lg:mx-6">
-                没有匹配的任务。
+                {tf("tasks.emptyNoMatch", "没有匹配的任务。")}
               </div>
             ) : (
               <>
@@ -1145,35 +1186,38 @@ export default function TasksPage() {
                       <Checkbox
                         checked={headerChecked}
                         onCheckedChange={(checked) => toggleSelectedPage(checked === true)}
-                        aria-label="选择本页全部任务"
+                        aria-label={tf("tasks.selectAllPage", "选择本页全部任务")}
                       />
                     </TableHead>
                     <SortableTaskHead
                       field="id"
-                      label="ID"
+                      label={t("tasks.table.id")}
                       activeField={sortField}
                       direction={sortDirection}
-                      className="font-mono"
+                      className="w-24 font-mono text-[11px]"
                       onSort={sortTasksBy}
                     />
-                    <TableHead>名称</TableHead>
-                    <TableHead>描述</TableHead>
-                    <TableHead>目标</TableHead>
+                    <TableHead>{t("tasks.table.name")}</TableHead>
+                    <TableHead className="hidden min-[1700px]:table-cell">{t("tasks.table.description")}</TableHead>
+                    <TableHead className="hidden min-[1700px]:table-cell">{t("tasks.table.goal")}</TableHead>
                     <SortableTaskHead
                       field="status"
-                      label="状态"
+                      label={t("tasks.table.status")}
                       activeField={sortField}
                       direction={sortDirection}
                       onSort={sortTasksBy}
                     />
-                    <TableHead className="text-center">目标进度</TableHead>
-                    <TableHead className="text-center" title="严重 / 高 / 中 / 低">
-                      漏洞 <span className="font-normal text-muted-foreground">严/高/中/低</span>
+                    <TableHead className="hidden w-20 text-center xl:table-cell">{t("tasks.table.goalProgress")}</TableHead>
+                    <TableHead className="hidden w-32 text-center xl:table-cell" title={tf("tasks.sevHeader", "严重 / 高 / 中 / 低")}>
+                      {t("tasks.table.findings")}
                     </TableHead>
-                    <TableHead className="text-center">运行中 Worker</TableHead>
+                    <TableHead className="w-24 text-center" title={tf("shell.runningWorkers", "运行中 Worker")}>
+                      Worker
+                    </TableHead>
+                    <TableHead className="text-center">{tf("tasks.runningWorkersCol", "运行中 Worker")}</TableHead>
                     <SortableTaskHead
                       field="created"
-                      label="创建时间"
+                      label={tf("tasks.createdCol", "创建时间")}
                       activeField={sortField}
                       direction={sortDirection}
                       align="right"
@@ -1181,15 +1225,15 @@ export default function TasksPage() {
                     />
                     <SortableTaskHead
                       field="duration"
-                      label="运行时长"
+                      label={tf("tasks.durationCol", "运行时长")}
                       activeField={sortField}
                       direction={sortDirection}
                       align="right"
                       onSort={sortTasksBy}
                     />
-                    <TableHead className="text-right">Token</TableHead>
-                    <TableHead className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
-                      操作
+                    <TableHead className="hidden w-44 text-right min-[1700px]:table-cell" title={tf("tasks.tokenHeader", "输入 / 缓存 / 输出（悬停单行查看精确值）")}>{t("tasks.table.token")}</TableHead>
+                    <TableHead className="sticky right-0 z-10 w-44 bg-card text-right shadow-[-1px_0_0_0_var(--border)]">
+                      {t("common.actions")}
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1232,7 +1276,7 @@ export default function TasksPage() {
         <TaskArchivesPanel onChanged={load} />
       </TabsContent>
     </Tabs>
-    </>
+    </div>
   );
 }
 
@@ -1414,11 +1458,11 @@ const TaskRow = React.memo(function TaskRow({
       <TableCell className="font-medium">
         <div className="flex max-w-xs items-center gap-2">
           <TaskNameEditor task={task} onRename={onRename} />
-          {task.active && <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />}
+          {task.active && <StarIcon className="size-4 shrink-0 fill-warning text-warning" />}
           {taskIsPinned(task) && <PinIcon className="size-4 shrink-0 text-primary" aria-label="已置顶" />}
         </div>
       </TableCell>
-      <TableCell className="max-w-40 text-muted-foreground">
+      <TableCell className="hidden max-w-40 text-muted-foreground min-[1700px]:table-cell">
         <Link
           href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
           className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1427,7 +1471,7 @@ const TaskRow = React.memo(function TaskRow({
           {task.description}
         </Link>
       </TableCell>
-      <TableCell className="max-w-40 truncate text-muted-foreground" title={task.goal}>
+      <TableCell className="hidden max-w-40 truncate text-muted-foreground min-[1700px]:table-cell" title={task.goal}>
         {task.goal}
       </TableCell>
       <TableCell>
@@ -1440,23 +1484,32 @@ const TaskRow = React.memo(function TaskRow({
           <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
-      <TableCell className="text-center text-xs tabular-nums">
+      <TableCell className="hidden px-2 text-center xl:table-cell">
         {(() => {
           const f = task.findings;
           const total = f ? f.critical + f.high + f.medium + f.low : 0;
           if (!f || total === 0) return <span className="text-muted-foreground">0</span>;
-          const seg = (n: number, cls: string) => (
-            <span className={n > 0 ? cls : "text-muted-foreground"}>{n}</span>
-          );
+          const chip = (n: number, label: string, cls: string) =>
+            n > 0 ? (
+              <span
+                className={cn(
+                  "inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-[2px] px-1 font-mono text-[9px]",
+                  cls,
+                )}
+                title={`${label} ${n}`}
+              >
+                {label}{n}
+              </span>
+            ) : null;
           return (
-            <span className="whitespace-nowrap font-medium" title="严重 / 高 / 中 / 低">
-              {seg(f.critical, "text-rose-600 dark:text-rose-400")}
-              <span className="text-muted-foreground">/</span>
-              {seg(f.high, "text-red-600 dark:text-red-400")}
-              <span className="text-muted-foreground">/</span>
-              {seg(f.medium, "text-amber-600 dark:text-amber-400")}
-              <span className="text-muted-foreground">/</span>
-              {seg(f.low, "text-slate-600 dark:text-slate-400")}
+            <span
+              className="inline-flex items-center gap-1"
+              title={`严重 ${f.critical} · 高危 ${f.high} · 中危 ${f.medium} · 低危 ${f.low}`}
+            >
+              {chip(f.critical, "严", "bg-destructive text-destructive-foreground")}
+              {chip(f.high, "高", "bg-destructive/15 text-destructive")}
+              {chip(f.medium, "中", "bg-warning/15 text-warning")}
+              {chip(f.low, "低", "bg-muted text-muted-foreground")}
             </span>
           );
         })()}
@@ -1475,7 +1528,7 @@ const TaskRow = React.memo(function TaskRow({
           // 实测（线上 2026-10-20）：planner 卡住后 6 小时零规划轮、零新意图，
           // 界面只显示「运行中 Worker 0」，完全看不出任务已经僵死。
           <span
-            className="font-medium text-amber-600 dark:text-amber-400"
+            className="font-medium text-warning"
             title={`已 ${fmtDuration(nowSec - (task.last_activity_unix ?? nowSec))} 无任何活动——planner 可能已卡住（可暂停/恢复任务触发重新规划）`}
           >
             疑似卡住
@@ -1499,7 +1552,9 @@ const TaskRow = React.memo(function TaskRow({
         })()}
       </TableCell>
       <TableCell
-        className="whitespace-nowrap text-right text-xs tabular-nums"
+        // table-fixed 下固定宽度 + nowrap 的文字会溢出到右侧 sticky 操作列（与眼睛图标重叠）。
+        // 这里保留固定列宽，但用 truncate 裁剪并以 title 提供精确值。
+        className="hidden text-right text-xs tabular-nums min-[1700px]:table-cell"
         title={
           task.tokens
             ? `输入 ${task.tokens.input_tokens} · 缓存 ${task.tokens.cache_read_tokens} · 输出 ${task.tokens.output_tokens}`
@@ -1518,7 +1573,7 @@ const TaskRow = React.memo(function TaskRow({
           "—"
         )}
       </TableCell>
-      <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
+      <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_var(--border)] group-hover:bg-muted/50">
         <div className="flex items-center justify-end gap-0.5">
           <Button size="icon" variant="ghost" asChild aria-label="查看任务详情" title="查看任务详情">
             <Link href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}>
@@ -1577,7 +1632,7 @@ function TaskMobileCard({
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5">
             <TaskNameEditor task={task} onRename={onRename} />
-            {task.active && <StarIcon className="size-3.5 shrink-0 fill-amber-400 text-amber-400" />}
+            {task.active && <StarIcon className="size-3.5 shrink-0 fill-warning text-warning" />}
             {taskIsPinned(task) && <PinIcon className="size-3.5 shrink-0 text-primary" aria-label="已置顶" />}
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-muted-foreground text-xs">
@@ -1606,10 +1661,10 @@ function TaskMobileCard({
           漏洞{" "}
           {findingTotal > 0 && findings ? (
             <span className="font-medium tabular-nums">
-              <span className="text-rose-600 dark:text-rose-400">{findings.critical}</span>/
-              <span className="text-red-600 dark:text-red-400">{findings.high}</span>/
-              <span className="text-amber-600 dark:text-amber-400">{findings.medium}</span>/
-              <span className="text-slate-600 dark:text-slate-400">{findings.low}</span>
+              <span className="text-destructive">{findings.critical}</span>/
+              <span className="text-destructive">{findings.high}</span>/
+              <span className="text-warning">{findings.medium}</span>/
+              <span className="text-muted-foreground">{findings.low}</span>
             </span>
           ) : (
             <span className="text-foreground">0</span>
@@ -2356,7 +2411,7 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                         {[...new Set(archive.warnings ?? [])].map((warning) => (
                           <p
                             key={warning}
-                            className="text-amber-700 text-xs [overflow-wrap:anywhere] dark:text-amber-400"
+                            className="text-warning text-xs [overflow-wrap:anywhere]"
                           >
                             {warning}
                           </p>

@@ -62,7 +62,10 @@ func autopilotConfigFromPG(pg *db.DB) autopilotConfig {
 	if pg == nil {
 		return c
 	}
-	c.Default = pg.GetBool(settingAutopilotDefault, true)
+	// 默认关（issue #147）：新任务的自主推进必须是显式开启（任务页开关）或
+	// 设置页显式设为默认开；此前 fallback true 与 DB 侧 `autopilot DEFAULT false`
+	// 的实际行为不一致，设置页还会据此展示「默认开启」，纯误导。
+	c.Default = pg.GetBool(settingAutopilotDefault, false)
 	if n, ok := settingInt(pg, settingAutopilotStallMinutes); ok {
 		c.StallMinutes = clampInt(n, 3, 120)
 	}

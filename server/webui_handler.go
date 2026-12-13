@@ -203,11 +203,46 @@ func (h *webuiHandler) serveBuildID(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(h.build + "\n"))
 }
 
+
+// resolveNextFlatPayload 把 Next 客户端路由器的扁平 payload 名解析为导出的镜像
+// 目录路径：`dir/__next.<hash>.<a.b.__PAGE__>.txt` → `dir/__next.<hash>/a/b/__PAGE__.txt`。
+// 非 `__next.` 前缀、无 hash 段或目标不存在时返回 false。
+func resolveNextFlatPayload(root fs.FS, p string) ([]byte, bool) {
+	dir, name := path.Split(p)
+	if !strings.HasPrefix(name, "__next.") || !strings.HasSuffix(name, ".txt") {
+		return nil, false
+	}
+	body := strings.TrimSuffix(strings.TrimPrefix(name, "__next."), ".txt")
+	dot := strings.IndexByte(body, '.')
+	if dot <= 0 || dot == len(body)-1 {
+		return nil, false
+	}
+	hash := body[:dot]
+	rest := body[dot+1:]
+	if strings.Contains(hash, "/") {
+		return nil, false
+	}
+	nested := dir + "__next." + hash + "/" + strings.ReplaceAll(rest, ".", "/") + ".txt"
+	b, err := fs.ReadFile(root, nested)
+	if err != nil {
+		return nil, false
+	}
+	return b, true
+}
+
 func (h *webuiHandler) serveAsset(w http.ResponseWriter, r *http.Request, p string) {
 	b, err := fs.ReadFile(h.root, p)
 	if err != nil {
-		h.notFoundAsset(w)
-		return
+		// Next 15 静态导出的 RSC payload 双名约定（issue：控制台 404 噪音）：
+		// 导出物按目录镜像 `__next.<hash>/<路由路径>/__PAGE__.txt` 落盘，而客户端
+		// 路由器请求的是点号扁平化形式 `__next.<hash>.<路由.路径.__PAGE__>.txt`。
+		// 扁名 → 镜像目录路径解析，命中即按原资产语义回源。
+		if resolved, ok := resolveNextFlatPayload(h.root, p); ok {
+			b = resolved
+		} else {
+			h.notFoundAsset(w)
+			return
+		}
 	}
 	b = h.withPrefix(b)
 	if strings.HasPrefix(p, "_next/static/") {

@@ -40,6 +40,7 @@ import {
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { AgentEditor } from "@/components/agent-editor";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n/i18n-provider";
 import type { Agent } from "@/lib/types";
 
 // AgentGridCard is one clickable tile opening the agent's editor drawer. Custom
@@ -53,6 +54,7 @@ function AgentGridCard({
   onOpen: () => void;
   onDeleted: () => void;
 }) {
+  const { t, tf } = useT();
   async function del() {
     try {
       await api.deleteAgent(agent.key);
@@ -71,26 +73,26 @@ function AgentGridCard({
           <span className="font-mono text-muted-foreground text-xs">{agent.key}</span>
           {agent.builtin ? (
             <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-              内置
+              {tf("ag.builtin", "内置")}
             </Badge>
           ) : (
             <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-              自定义
+              {tf("ag.custom", "自定义")}
             </Badge>
           )}
           {!agent.enabled && (
             <Badge variant="outline" className="px-1.5 py-0 text-[10px] text-destructive">
-              已停用
+              {tf("ag.disabled", "已停用")}
             </Badge>
           )}
         </div>
         <p className="line-clamp-2 min-h-8 text-muted-foreground text-xs">
-          {agent.description || "（无描述）"}
+          {agent.description || tf("ag.noDesc", "（无描述）")}
         </p>
         <div className="flex flex-wrap gap-1.5 text-[10px] text-muted-foreground">
           <span className="rounded border px-1.5 py-0.5">MCP {agent.mcp_count ?? 0}</span>
           <span className="rounded border px-1.5 py-0.5">Skill {agent.skill_count ?? 0}</span>
-          <span className="rounded border px-1.5 py-0.5">工具 {agent.tool_count ?? 0}</span>
+          <span className="rounded border px-1.5 py-0.5">{tf("ag.toolsN", "工具 {n}", { n: agent.tool_count ?? 0 })}</span>
         </div>
       </button>
       <Button
@@ -120,14 +122,14 @@ function AgentGridCard({
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>删除 Agent「{agent.name}」？</AlertDialogTitle>
+              <AlertDialogTitle>{tf("ag.deleteTitle", "删除 Agent「{name}」？", { name: agent.name })}</AlertDialogTitle>
               <AlertDialogDescription>
-                将一并删除它的提示词、变量、可见性与工具绑定。此操作不可撤销。
+                {t("ag.deleteBody")}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>取消</AlertDialogCancel>
-              <AlertDialogAction onClick={del}>删除</AlertDialogAction>
+              <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+              <AlertDialogAction onClick={del}>{t("common.delete")}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
@@ -137,6 +139,7 @@ function AgentGridCard({
 }
 
 function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) {
+  const { t, tf } = useT();
   const [open, setOpen] = React.useState(false);
   const [key, setKey] = React.useState("");
   const [name, setName] = React.useState("");
@@ -167,7 +170,7 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm">
-          <PlusIcon /> 新建 Agent
+          <PlusIcon /> {t("ag.new")}
         </Button>
       </DialogTrigger>
       <DialogContent>
@@ -222,6 +225,7 @@ function CreateAgentDialog({ onCreated }: { onCreated: (key: string) => void }) 
 }
 
 export default function AgentsPage() {
+  const { t, tf } = useT();
   const [agents, setAgents] = React.useState<Agent[]>([]);
   const [editKey, setEditKey] = React.useState<string | null>(null);
 
@@ -238,9 +242,10 @@ export default function AgentsPage() {
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="font-semibold text-xl tracking-tight">Agent</h1>
+          <div className="mb-1 font-mono text-[10px] text-muted-foreground uppercase tracking-[0.14em]">SYSTEM / AGENTS</div>
+          <h1 className="font-semibold text-xl tracking-tight">Agents</h1>
           <p className="text-muted-foreground text-sm">
-            内置 Agent 的提示词/配置，以及自定义会话 Agent 的创建与管理
+            {t("ag.description")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -260,12 +265,12 @@ export default function AgentsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Agent 清单</CardTitle>
-          <CardDescription>共 {agents.length} 个</CardDescription>
+          <CardTitle>{t("ag.list")}</CardTitle>
+          <CardDescription>{tf("ag.countN", "共 {n} 个", { n: agents.length })}</CardDescription>
         </CardHeader>
         <CardContent>
           {agents.length === 0 ? (
-            <p className="py-6 text-center text-muted-foreground text-sm">（暂无 Agent）</p>
+            <p className="py-6 text-center text-muted-foreground text-sm">{tf("ag.empty", "（暂无 Agent）")}</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {agents.map((a) => (
@@ -289,11 +294,11 @@ export default function AgentsPage() {
                   <span className="font-mono text-muted-foreground text-xs">{editing.key}</span>
                   {!editing.builtin && (
                     <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-                      自定义
+                      {tf("ag.custom", "自定义")}
                     </Badge>
                   )}
                 </SheetTitle>
-                <SheetDescription>{editing.description || "提示词、配置、可见资源与工具绑定"}</SheetDescription>
+                <SheetDescription>{editing.description || tf("ag.sheetDesc", "提示词、配置、可见资源与工具绑定")}</SheetDescription>
               </SheetHeader>
               <AgentEditor agentKey={editing.key} onSaved={reload} />
             </>

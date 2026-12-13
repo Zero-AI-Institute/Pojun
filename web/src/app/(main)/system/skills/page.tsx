@@ -44,6 +44,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n/i18n-provider";
 import type { Agent, SkillItem, MCPServer, SkillCall, MissingSkill } from "@/lib/types";
 
 function fmtTime(ts?: string) {
@@ -154,6 +155,7 @@ function SkillsOverview({
   missing: MissingSkill[];
   onSelect: (name: string) => void;
 }) {
+  const { t, tf } = useT();
   const agg = React.useMemo(() => {
     const totalCalls = skills.reduce((n, s) => n + s.calls, 0);
     const used = skills.filter((s) => s.calls > 0);
@@ -178,23 +180,23 @@ function SkillsOverview({
   if (skills.length === 0) {
     return (
       <div className="flex h-full items-center justify-center">
-        <p className="text-muted-foreground text-sm">暂无 Skill，点击左侧「新建」或「上传压缩包」开始</p>
+        <p className="text-muted-foreground text-sm">{tf("sk.empty", "暂无 Skill，点击左侧「新建」或「上传压缩包」开始")}</p>
       </div>
     );
   }
 
   const stats: { label: string; value: React.ReactNode; hint?: string }[] = [
-    { label: "Skill 总数", value: skills.length, hint: `${agg.usedCount} 个被调用过` },
-    { label: "累计调用", value: agg.totalCalls },
-    { label: "未使用", value: agg.neverUsed.length, hint: agg.neverUsed.length > 0 ? "从未被任何 agent 加载" : "全部用过" },
-    { label: "未命中调用", value: agg.missingCalls, hint: missing.length > 0 ? `${missing.length} 个不存在的 skill` : "无" },
+    { label: tf("sk.statTotal", "Skill 总数"), value: skills.length, hint: tf("sk.statTotalHint", "{n} 个被调用过", { n: agg.usedCount }) },
+    { label: tf("sk.statCalls", "累计调用"), value: agg.totalCalls },
+    { label: tf("sk.statUnused", "未使用"), value: agg.neverUsed.length, hint: agg.neverUsed.length > 0 ? tf("sk.statUnusedHint", "从未被任何 agent 加载") : tf("sk.allUsed", "全部用过") },
+    { label: tf("sk.statMissing", "未命中调用"), value: agg.missingCalls, hint: missing.length > 0 ? tf("sk.statMissingHint", "{n} 个不存在的 skill", { n: missing.length }) : t("common.none") },
   ];
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6">
       <div>
-        <h2 className="font-semibold text-base">技能库总览</h2>
-        <p className="text-muted-foreground text-sm">选择左侧的 Skill 查看详情与调用记录，或从这里快速了解整体使用情况。</p>
+        <h2 className="font-semibold text-base">{t("sk.overview")}</h2>
+        <p className="text-muted-foreground text-sm">{t("sk.overviewHint")}</p>
       </div>
 
       {/* 指标卡 */}
@@ -210,10 +212,10 @@ function SkillsOverview({
 
       {/* 调用排行 */}
       <div className="space-y-2">
-        <Label className="text-muted-foreground text-xs">调用排行</Label>
+        <Label className="text-muted-foreground text-xs">{t("sk.topCalls")}</Label>
         {agg.ranked.length === 0 ? (
           <p className="rounded-lg border border-dashed p-4 text-center text-muted-foreground text-xs">
-            还没有任何 Skill 调用记录。
+            {tf("sk.noCalls", "还没有任何 Skill 调用记录。")}
           </p>
         ) : (
           <div className="space-y-1.5">
@@ -243,9 +245,9 @@ function SkillsOverview({
       <div className="grid gap-6 sm:grid-cols-2">
         {/* 最近调用 */}
         <div className="space-y-2">
-          <Label className="text-muted-foreground text-xs">最近调用</Label>
+          <Label className="text-muted-foreground text-xs">{t("sk.recent")}</Label>
           {agg.recent.length === 0 ? (
-            <p className="text-muted-foreground text-xs">暂无记录。</p>
+            <p className="text-muted-foreground text-xs">{tf("sk.noRecent", "暂无记录。")}</p>
           ) : (
             <div className="space-y-1">
               {agg.recent.map((s) => (
@@ -266,11 +268,11 @@ function SkillsOverview({
         {/* 未使用（可清理 / 需曝光） */}
         <div className="space-y-2">
           <Label className="text-muted-foreground text-xs">
-            未使用的 Skill
+            {tf("sk.unusedTitle", "未使用的 Skill")}
             {agg.neverUsed.length > 0 && <span className="ml-1 font-normal">（{agg.neverUsed.length}）</span>}
           </Label>
           {agg.neverUsed.length === 0 ? (
-            <p className="text-muted-foreground text-xs">所有 Skill 都被调用过。</p>
+            <p className="text-muted-foreground text-xs">{tf("sk.allUsed", "所有 Skill 都被调用过。")}</p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {agg.neverUsed.map((s) => (
@@ -295,6 +297,7 @@ function SkillsOverview({
 
 // ── Page ──────────────────────────────────────────────────────────────────
 export default function SkillsPage() {
+  const { t, tf } = useT();
   const confirm = useConfirm();
   const [skills, setSkills] = React.useState<SkillItem[]>([]);
   const [agents, setAgents] = React.useState<Agent[]>([]);
@@ -607,7 +610,7 @@ export default function SkillsPage() {
         style={{ paddingLeft: indent }}
       >
         {creating?.kind === "dir"
-          ? <FolderIcon className="size-3.5 shrink-0 text-amber-500" />
+          ? <FolderIcon className="size-3.5 shrink-0 text-warning" />
           : <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
         }
         <Input
@@ -642,12 +645,20 @@ export default function SkillsPage() {
               style={{ paddingLeft: baseIndent }}
               onClick={() => toggleExpanded(key)}
             >
-              <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
-              {open
-                ? <FolderOpenIcon className="size-3.5 shrink-0 text-amber-500" />
-                : <FolderIcon className="size-3.5 shrink-0 text-amber-500" />
-              }
-              <span className="min-w-0 flex-1 truncate" title={node.path}>{node.name}</span>
+              <button
+                type="button"
+                onClick={() => toggleExpanded(key)}
+                aria-expanded={open}
+                title={node.path}
+                className="flex min-w-0 flex-1 items-center gap-1 rounded text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+                {open
+                  ? <FolderOpenIcon className="size-3.5 shrink-0 text-warning" />
+                  : <FolderIcon className="size-3.5 shrink-0 text-warning" />
+                }
+                <span className="min-w-0 flex-1 truncate">{node.name}</span>
+              </button>
               {/* Absolute so a long name can never push the actions out of view */}
               <span className="absolute inset-y-0 right-1 hidden items-center gap-0.5 rounded bg-muted pl-1 group-hover:flex">
                 <Button size="icon" variant="ghost" className="size-5" title="新建文件"
@@ -713,20 +724,20 @@ export default function SkillsPage() {
       <div className="flex items-center gap-3 border-b px-4 py-2.5 lg:px-6">
         <div className="flex flex-col gap-0.5">
           <h1 className="font-semibold text-sm leading-tight">Skill</h1>
-          <p className="text-muted-foreground text-xs">技能库 · agentskills.io 规范 · 按 Agent 授权可见</p>
+          <p className="text-muted-foreground text-xs">{t("sk.subtitle")}</p>
         </div>
         {/* 缺口清单：agent 点名调用、但库里没有的 skill —— 直接是该补什么的依据。 */}
         {missing.length > 0 && (
           <Popover>
             <PopoverTrigger asChild>
               <Button size="sm" variant="outline" className="ml-auto">
-                <AlertTriangleIcon className="size-3.5 text-amber-500" />
-                {missing.length} 个未命中调用
+                <AlertTriangleIcon className="size-3.5 text-warning" />
+                {tf("sk.missingCount", "{n} 个未命中调用", { n: missing.length })}
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
               <p className="mb-2 text-muted-foreground text-xs">
-                Agent 点名调用、但技能库里不存在的 skill。按被点名次数排序。
+                {t("sk.missingHint")}
               </p>
               <div className="space-y-1">
                 {missing.map((m) => (
@@ -746,7 +757,7 @@ export default function SkillsPage() {
         <div className="flex w-full shrink-0 flex-col border-b lg:w-64 lg:border-b-0 lg:border-r">
           <div className="flex flex-col gap-2 border-b p-2">
             <Button size="sm" variant="outline" className="w-full" onClick={() => setNewOpen(true)}>
-              <PlusIcon className="size-3.5" />新建 Skill
+              <PlusIcon className="size-3.5" />{t("sk.newSkill")}
             </Button>
             <input
               ref={uploadRef}
@@ -764,7 +775,7 @@ export default function SkillsPage() {
               title="上传包含 SKILL.md 的 .zip 压缩包"
             >
               <UploadIcon className="size-3.5" />
-              {uploading ? "上传中…" : "上传压缩包"}
+              {uploading ? tf("sk.uploading", "上传中…") : t("sk.uploadZip")}
             </Button>
           </div>
           {/* Radix viewport wraps children in a display:table div that grows with
@@ -791,8 +802,8 @@ export default function SkillsPage() {
                     >
                       <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", isOpen && "rotate-90")} />
                       {isOpen
-                        ? <FolderOpenIcon className="size-3.5 shrink-0 text-blue-500" />
-                        : <FolderIcon className="size-3.5 shrink-0 text-blue-500" />
+                        ? <FolderOpenIcon className="size-3.5 shrink-0 text-info" />
+                        : <FolderIcon className="size-3.5 shrink-0 text-info" />
                       }
                       <span className="min-w-0 flex-1 truncate font-semibold" title={s.name}>{s.name}</span>
                       {s.calls > 0 && (

@@ -26,6 +26,12 @@ func TestAuthInitRequiresSetupToken(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = d.Close() })
 	dataDir := t.TempDir()
+	// 共享测试库幂等：清掉上一轮残留的 initialized 标记，否则第二轮全量
+	// 回归时步骤 1 会拿到「密码已设置」而不是 403 token 提示（共享库污染）。
+	_, err = d.Exec("DELETE FROM settings WHERE key = $1", authPassKey)
+	if err != nil {
+		t.Fatalf("reset auth state: %v", err)
+	}
 	s := &Server{m: &Manager{pg: d}, dataDir: dataDir}
 	tokenPath := filepath.Join(dataDir, setupTokenFilename)
 	tokenFile := func() string {

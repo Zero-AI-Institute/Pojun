@@ -341,3 +341,29 @@ func TestWebuiPathTraversalIsCleaned(t *testing.T) {
 		}
 	}
 }
+
+// Next 15 静态导出的 RSC payload 扁名解析（issue：控制台 404 噪音）。
+// 导出物是镜像目录 `__next.<hash>/<路由路径>/__PAGE__.txt`，客户端请求点号扁名。
+func TestWebuiNextFlatPayloadResolved(t *testing.T) {
+	h := newWebuiHandler(fstest.MapFS{
+		"function/tasks/__next.!KG1haW4p/function/tasks/__PAGE__.txt": &fstest.MapFile{Data: []byte("rsc-payload")},
+		"function/tasks/__next._tree.txt":                             &fstest.MapFile{Data: []byte("tree")},
+	})
+	w := serveReq(h, http.MethodGet,
+		"/function/tasks/__next.!KG1haW4p.function.tasks.__PAGE__.txt?_rsc=abc", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("flat payload = %d, want 200", w.Code)
+	}
+	if got := w.Body.String(); got != "rsc-payload" {
+		t.Fatalf("body = %q, want rsc-payload", got)
+	}
+	// 非扁名/坏 hash 不受影响
+	w2 := serveReq(h, http.MethodGet, "/function/tasks/__next._tree.txt", nil)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("regular txt = %d, want 200", w2.Code)
+	}
+	w3 := serveReq(h, http.MethodGet, "/function/tasks/__next..txt", nil)
+	if w3.Code != http.StatusNotFound {
+		t.Fatalf("malformed flat = %d, want 404", w3.Code)
+	}
+}

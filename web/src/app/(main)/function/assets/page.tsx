@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { PageHeader } from "@/components/page-header";
 
 import {
   BuildingIcon,
@@ -61,16 +62,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
 import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
+import { useT } from "@/lib/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 
 const METHOD_COLOR: Record<string, string> = {
-  GET: "bg-emerald-100 text-emerald-700",
-  POST: "bg-blue-100 text-blue-700",
-  PUT: "bg-amber-100 text-amber-700",
-  PATCH: "bg-orange-100 text-orange-700",
-  DELETE: "bg-red-100 text-red-700",
-  HEAD: "bg-purple-100 text-purple-700",
-  OPTIONS: "bg-slate-100 text-slate-600",
+  GET: "bg-success/15 text-success",
+  POST: "bg-info/15 text-info",
+  PUT: "bg-warning/15 text-warning",
+  PATCH: "bg-primary/15 text-primary",
+  DELETE: "bg-destructive/15 text-destructive",
+  HEAD: "bg-muted text-muted-foreground",
+  OPTIONS: "bg-muted text-muted-foreground",
 };
 
 function MethodBadge({ method }: { method: string }) {
@@ -88,10 +90,10 @@ function MethodBadge({ method }: { method: string }) {
 }
 
 function statusTone(code: number) {
-  if (code >= 500) return "text-red-500";
-  if (code >= 400) return "text-amber-500";
-  if (code >= 300) return "text-blue-500";
-  if (code >= 200) return "text-emerald-500";
+  if (code >= 500) return "text-destructive";
+  if (code >= 400) return "text-warning";
+  if (code >= 300) return "text-info";
+  if (code >= 200) return "text-success";
   return "text-muted-foreground";
 }
 
@@ -108,6 +110,7 @@ const TABS: { key: string; label: string; icon: LucideIcon }[] = [
 ];
 
 export default function AssetsPage() {
+  const { t, tf } = useT();
   const [rows, setRows] = React.useState<Asset[]>([]);
   const [total, setTotal] = React.useState(0);
   const [companies, setCompanies] = React.useState<Company[]>([]);
@@ -322,35 +325,37 @@ export default function AssetsPage() {
   );
 
   return (
-    <div className="flex h-[calc(100vh-6rem)] min-h-0 flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="font-semibold text-xl tracking-tight">资产</h1>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-muted-foreground text-sm">
-            共 <span className="tabular-nums">{totalAssets}</span> 项资产
-          </span>
-          {selected.size > 0 && (
-            <Button variant="destructive" size="sm" onClick={() => openDelete(Array.from(selected) as number[])}>
-              <Trash2Icon className="size-3.5" /> 删除已选 ({selected.size})
+    <div className="flex h-[calc(100vh-10rem)] min-h-0 flex-col gap-4">
+      <PageHeader
+        eyebrow={t("assets.eyebrow")}
+        title={t("assets.title")}
+        description={t("assets.description")}
+        actions={
+          <>
+            <span className="text-muted-foreground text-sm">
+              {tf("assets.totalN", "共 {n} 项资产", { n: totalAssets })}
+            </span>
+            {selected.size > 0 && (
+              <Button variant="destructive" size="sm" onClick={() => openDelete(Array.from(selected) as number[])}>
+                <Trash2Icon className="size-3.5" /> {tf("assets.deleteSelectedN", "删除已选 ({n})", { n: selected.size })}
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
+              <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} /> {t("common.refresh")}
             </Button>
-          )}
-          <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
-            <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} /> 刷新
-          </Button>
-          <CompanyDialog onSaved={refresh} />
-        </div>
-      </div>
+            <CompanyDialog onSaved={refresh} />
+          </>
+        }
+      />
 
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-4">
         <div className="overflow-x-auto overflow-y-hidden">
           <TabsList variant="default">
-            {TABS.map((t) => (
-              <TabsTrigger key={t.key} value={t.key}>
-                <t.icon className="size-3.5" />
-                {t.label}
-                <span className="ml-1 text-muted-foreground tabular-nums">{tabCounts[t.key]}</span>
+            {TABS.map((tabDef) => (
+              <TabsTrigger key={tabDef.key} value={tabDef.key}>
+                <tabDef.icon className="size-3.5" />
+                {tf(`assets.kind.${tabDef.key}`, tabDef.label)}
+                <span className="ml-1 text-muted-foreground tabular-nums">{tabCounts[tabDef.key]}</span>
               </TabsTrigger>
             ))}
           </TabsList>
@@ -363,10 +368,10 @@ export default function AssetsPage() {
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-card">
                   <TableRow>
-                    <TableHead>企业</TableHead>
-                    <TableHead className="hidden w-24 text-right md:table-cell">资产数</TableHead>
-                    <TableHead>资产范围</TableHead>
-                    <TableHead className="w-auto text-right md:w-36">操作</TableHead>
+                    <TableHead>{tf("assets.kind.company", "企业")}</TableHead>
+                    <TableHead className="hidden w-24 text-right md:table-cell">{tf("assets.col.assetCount", "资产数")}</TableHead>
+                    <TableHead>{tf("assets.col.scope", "资产范围")}</TableHead>
+                    <TableHead className="w-auto text-right md:w-36">{t("common.actions")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -389,15 +394,19 @@ export default function AssetsPage() {
                                   className="font-mono text-[11px]"
                                 >
                                   {s.raw}
-                                  {s.state === "pending" ? " · 待批" : s.state === "rejected" ? " · 已拒绝" : ""}
+                                  {s.state === "pending"
+                                    ? ` · ${t("assets.scopePending")}`
+                                    : s.state === "rejected"
+                                      ? ` · ${t("assets.scopeRejected")}`
+                                      : ""}
                                 </Badge>
                                 {s.state === "pending" && (
                                   <>
                                     <Button size="sm" variant="outline" className="h-5 px-1 text-[10px]" onClick={() => void reviewCompanyScope(c, s.id, true)}>
-                                      批准
+                                      {t("assets.approve")}
                                     </Button>
                                     <Button size="sm" variant="ghost" className="h-5 px-1 text-[10px] text-destructive" onClick={() => void reviewCompanyScope(c, s.id, false)}>
-                                      拒绝
+                                      {t("assets.reject")}
                                     </Button>
                                   </>
                                 )}
@@ -405,7 +414,7 @@ export default function AssetsPage() {
                             ))}
                           </div>
                         ) : (
-                          <span className="text-muted-foreground text-xs">未设置范围</span>
+                          <span className="text-muted-foreground text-xs">{t("assets.noScope")}</span>
                         )}
                       </TableCell>
                       <TableCell className="text-right">
@@ -431,7 +440,7 @@ export default function AssetsPage() {
                   {companies.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={4} className="py-10 text-center text-muted-foreground text-sm">
-                        还没有企业。点击右上角「新增企业」并填写资产范围，系统会自动认领命中的资产。
+                        还没有企业。{tf("assets.emptyCompany", "还没有企业。点击右上角「新增企业」并填写资产范围，系统会自动认领命中的资产。")}
                       </TableCell>
                     </TableRow>
                   )}
@@ -636,7 +645,7 @@ export default function AssetsPage() {
                     href={a.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-blue-600 hover:underline dark:text-blue-400"
+                    className="text-info hover:underline"
                   >
                     {a.domain || a.url}
                   </a>

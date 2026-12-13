@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
+import { LanguageSwitcher } from "@/components/console/language-switcher";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
@@ -62,7 +63,11 @@ export default function SetupPage() {
   if (checking) return null;
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-muted/40 p-6">
+    <div className="relative flex min-h-dvh items-center justify-center bg-muted/40 p-6">
+      {/* 首装第一屏即可选界面语言（与登录页同形态，issue：首装语言选择） */}
+      <div className="absolute right-4 top-4 z-10">
+        <LanguageSwitcher />
+      </div>
       {/* 与登录页同形态：居中单卡片，不带任何可哈希的图片资源 */}
       <div className="w-full max-w-sm">
         <div className="space-y-10 rounded-2xl border bg-card p-8 shadow-lg lg:p-10">

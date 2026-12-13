@@ -51,6 +51,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n/i18n-provider";
 import type { LLMPoolMember, LLMPoolStatus, LLMProfile, LLMRetryOverride } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -307,6 +308,7 @@ function PoolSheet({
 // ─────────────────────────────────────────────────────────────────────────────
 // 模型配置抽屉（新建 / 编辑共用同一套表单）
 export default function LLMPage() {
+  const { t, tf } = useT();
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   // 独立提示词上限由后端下发；0 = 未知（不预校验，保存时以后端文案为准）。
   const [promptMaxRunes, setPromptMaxRunes] = React.useState(0);
@@ -416,30 +418,29 @@ export default function LLMPage() {
         <div>
           <h1 className="font-semibold text-xl tracking-tight">LLM</h1>
           <p className="text-muted-foreground text-sm">
-            格式 / 模型 / 限速等运行参数由全 Agent 共享；独立提示词分「配置默认」与「(Agent × 配置) 覆盖」两层，
-            后者在「全链路」页按 Agent 编辑。点击卡片编辑，星标为当前激活配置。
+            {t("llm.pageDesc")}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => setPoolOpen(true)}>
-            <ZapIcon /> 轮询配置
+            <ZapIcon /> {t("llm.poolConfig")}
             {poolOn && (
               <Badge variant="outline" className="ml-1 border-emerald-500/50 text-emerald-600 dark:text-emerald-400">
-                已开启
+                {t("llm.poolOn")}
               </Badge>
             )}
           </Button>
           <Button size="sm" variant="outline" onClick={() => openEditor(null)}>
-            <PlusIcon /> 新建
+            <PlusIcon /> {t("llm.new")}
           </Button>
         </div>
       </div>
 
       <Tabs defaultValue="profiles" className="flex-1">
         <TabsList>
-          <TabsTrigger value="profiles">模型配置</TabsTrigger>
-          <TabsTrigger value="retry">重试与退避</TabsTrigger>
-          <TabsTrigger value="quota">额度</TabsTrigger>
+          <TabsTrigger value="profiles">{t("llm.tabProfiles")}</TabsTrigger>
+          <TabsTrigger value="retry">{t("llm.tabRetry")}</TabsTrigger>
+          <TabsTrigger value="quota">{t("llm.tabQuota")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="profiles" className="mt-4">
@@ -524,7 +525,7 @@ export default function LLMPage() {
                           void activate(p.id, p.name);
                         }}
                       >
-                        {p.is_default ? "已激活" : "设为激活"}
+                        {p.is_default ? t("llm.activated") : t("llm.setActive")}
                       </Button>
                       <Button
                         size="sm"
@@ -536,7 +537,7 @@ export default function LLMPage() {
                         }}
                       >
                         {quickTesting === p.id ? <Loader2Icon className="animate-spin" /> : <PlugZapIcon />}
-                        测试
+                        {t("llm.test")}
                       </Button>
                       <Button
                         size="icon"
@@ -560,8 +561,8 @@ export default function LLMPage() {
                   <EmptyMedia variant="icon">
                     <PlugZapIcon />
                   </EmptyMedia>
-                  <EmptyTitle>还没有模型配置</EmptyTitle>
-                  <EmptyDescription>点右上角「新建」，选一个厂商预设、粘贴 Key 即可三步完成。</EmptyDescription>
+                  <EmptyTitle>{t("llm.emptyTitle")}</EmptyTitle>
+                  <EmptyDescription>{t("llm.emptyBody")}</EmptyDescription>
                 </EmptyHeader>
               </Empty>
             )}
@@ -590,9 +591,9 @@ export default function LLMPage() {
       <AlertDialog open={!!pendingDelete} onOpenChange={(o) => { if (!o) setPendingDelete(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除 LLM 配置「{pendingDelete?.name}」？</AlertDialogTitle>
+            <AlertDialogTitle>{tf("llm.deleteTitle", "删除 LLM 配置「{name}」？", { name: pendingDelete?.name })}</AlertDialogTitle>
             <AlertDialogDescription>
-              使用该配置的任务与会话会立即切换到其它可用通道；若它是轮询池成员，将同时从池中移除。此操作不可撤销。
+              {t("llm.deleteBody")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -601,7 +602,7 @@ export default function LLMPage() {
               disabled={deleting}
               onClick={(e) => { e.preventDefault(); if (pendingDelete) void remove(pendingDelete); }}
             >
-              {deleting ? "删除中…" : "删除"}
+              {deleting ? tf("common.deleting", "删除中…") : t("common.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

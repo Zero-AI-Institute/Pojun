@@ -24,10 +24,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { findingBackTarget } from "@/lib/finding-navigation";
+import { useT } from "@/lib/i18n/i18n-provider";
 import { statusMeta } from "@/lib/status";
 import type { Finding, FindingRegressionResponse, FindingStatus, Severity, TaskArtifact } from "@/lib/types";
 
@@ -36,6 +36,7 @@ import { FindingLineageView } from "./lineage";
 // 确定性回归检查（v0.4.119）：只回放 finding 已绑定的 proof 流量；POST 等
 // 状态变更请求需显式勾选 allow_write，避免点一下按钮就重复提交副作用。
 function FindingRegressionCard({ findingId, readOnly }: { findingId: string; readOnly?: boolean }) {
+  const { t, tf } = useT();
   const [data, setData] = React.useState<FindingRegressionResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [checking, setChecking] = React.useState(false);
@@ -140,6 +141,7 @@ function FieldRow({ label, children }: { label: string; children: React.ReactNod
 }
 
 function FindingDetailInner() {
+  const { t, tf } = useT();
   const searchParams = useSearchParams();
   const id = searchParams.get("id") ?? "";
   const contextTaskId = searchParams.get("context_task") ?? "";
@@ -202,7 +204,7 @@ function FindingDetailInner() {
   if (!finding) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-        <p className="text-muted-foreground">{loaded ? `未找到发现 ${id}` : "加载中…"}</p>
+        <p className="text-muted-foreground">{loaded ? tf("fd.notFound", "未找到发现 {id}", { id }) : t("common.loading")}</p>
         {loaded && (
           <Button asChild variant="outline">
             <Link href={backTarget.href}>
@@ -214,14 +216,13 @@ function FindingDetailInner() {
     );
   }
 
-  const title = finding.name || finding.vulnclass || "未分类";
+  const title = finding.name || finding.vulnclass || t("findings.unclassified");
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
       {/* Sticky header */}
       <header className="sticky top-0 z-10 flex flex-col gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur lg:px-6">
         <div className="flex flex-wrap items-center gap-2">
-          <SidebarTrigger className="-ml-1" />
           <Button asChild variant="ghost" size="icon" className="size-7">
             <Link href={backTarget.href} title={backTarget.label} aria-label={backTarget.label}>
               <ArrowLeftIcon />
@@ -249,7 +250,7 @@ function FindingDetailInner() {
               }
             }}
           >
-            {exporting ? <Spinner data-icon="inline-start" /> : <FileDownIcon />} {exporting ? "导出中…" : "导出 Word"}
+            {exporting ? <Spinner data-icon="inline-start" /> : <FileDownIcon />} {exporting ? t("fd.exporting") : t("fd.exportWord")}
           </Button>
           <StatusBadge domain="severity" value={finding.severity} dot />
           <StatusBadge domain="finding" value={finding.status} dot />
@@ -258,8 +259,8 @@ function FindingDetailInner() {
           )}
         </div>
         <TabsList>
-          <TabsTrigger value="overview">概览</TabsTrigger>
-          <TabsTrigger value="lineage">链路图</TabsTrigger>
+          <TabsTrigger value="overview">{t("fd.tabOverview")}</TabsTrigger>
+          <TabsTrigger value="lineage">{t("fd.tabLineage")}</TabsTrigger>
         </TabsList>
       </header>
 
@@ -272,10 +273,10 @@ function FindingDetailInner() {
             <div className="flex flex-col gap-4 lg:col-span-2">
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm">摘要</CardTitle>
+                  <CardTitle className="text-sm">{t("fd.summary")}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed">{finding.summary || "（无摘要）"}</p>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed">{finding.summary || t("fd.noSummary")}</p>
                 </CardContent>
               </Card>
               {/* 现场截图（v0.4.9）：关键照片在详情页直接可见，不用翻 Word。
@@ -286,32 +287,32 @@ function FindingDetailInner() {
               />
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm">证据 / PoC</CardTitle>
+                  <CardTitle className="text-sm">{t("fd.evidencePoc")}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {finding.evidence ? (
                     <EvidenceView text={finding.evidence} className="max-h-[60vh] overflow-y-auto pr-1" />
                   ) : (
-                    <p className="text-muted-foreground text-sm">（无证据）</p>
+                    <p className="text-muted-foreground text-sm">{t("fd.noEvidence")}</p>
                   )}
                 </CardContent>
               </Card>
               {/* 证据下方：详细报告(Markdown 渲染) */}
               <Card>
                 <CardHeader className="flex-row items-center justify-between">
-                  <CardTitle className="text-sm">详细报告</CardTitle>
+                  <CardTitle className="text-sm">{t("fd.report")}</CardTitle>
                   {finding.report && <CopyButton text={finding.report} successMessage="已复制详细报告" />}
                 </CardHeader>
                 <CardContent>
                   {finding.report_stale ? (
                     <Alert>
-                      <AlertDescription>流量证据已变更，详细报告待更新。</AlertDescription>
+                      <AlertDescription>{t("fd.reportStale")}</AlertDescription>
                     </Alert>
                   ) : null}
                   {finding.report ? (
                     <Markdown text={finding.report} />
                   ) : (
-                    <p className="text-muted-foreground text-sm">暂无详细报告。</p>
+                    <p className="text-muted-foreground text-sm">{t("fd.noReport")}</p>
                   )}
                 </CardContent>
               </Card>
@@ -332,18 +333,18 @@ function FindingDetailInner() {
             {/* 右栏：状态区 */}
             <Card className="h-fit lg:sticky lg:top-24">
               <CardHeader>
-                <CardTitle className="text-sm">状态</CardTitle>
+                <CardTitle className="text-sm">{t("fd.status")}</CardTitle>
               </CardHeader>
               <CardContent className="divide-y">
                 {/* 漏洞 ID */}
-                <FieldRow label="漏洞 ID">
+                <FieldRow label={t("fd.fieldId")}>
                   <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-muted-foreground text-xs">
                     #{finding.id}
                   </code>
                 </FieldRow>
 
                 {/* 严重等级 */}
-                <FieldRow label="严重等级">
+                <FieldRow label={t("fd.fieldSeverity")}>
                   {finding.inherited ? (
                     <StatusBadge domain="severity" value={finding.severity} dot />
                   ) : (
@@ -365,7 +366,7 @@ function FindingDetailInner() {
                 </FieldRow>
 
                 {/* 处理状态 */}
-                <FieldRow label="处理状态">
+                <FieldRow label={t("fd.fieldStatus")}>
                   {finding.inherited ? (
                     <StatusBadge domain="finding" value={finding.status} dot />
                   ) : (
@@ -387,7 +388,7 @@ function FindingDetailInner() {
                 </FieldRow>
 
                 {/* 漏洞类型 */}
-                <FieldRow label="漏洞类型">
+                <FieldRow label={t("fd.fieldType")}>
                   {finding.vulnclass ? (
                     <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{finding.vulnclass}</code>
                   ) : (
@@ -396,7 +397,7 @@ function FindingDetailInner() {
                 </FieldRow>
 
                 {/* 涉及资产 */}
-                <FieldRow label="涉及资产">
+                <FieldRow label={t("fd.fieldAsset")}>
                   {finding.assets && finding.assets.length > 0 ? (
                     <div className="flex flex-wrap justify-end gap-1">
                       {finding.assets.map((a) => (
@@ -415,7 +416,7 @@ function FindingDetailInner() {
                 </FieldRow>
 
                 {/* 所属任务 */}
-                <FieldRow label="所属任务">
+                <FieldRow label={t("fd.fieldTask")}>
                   {finding.task_id ? (
                     <Link
                       href={`/function/tasks/detail?id=${finding.task_id}`}
@@ -431,7 +432,7 @@ function FindingDetailInner() {
                 </FieldRow>
 
                 {/* 发现时间 */}
-                <FieldRow label="发现时间">
+                <FieldRow label={t("fd.fieldTime")}>
                   <span className="tabular-nums">{fmtTime(finding.ts)}</span>
                 </FieldRow>
               </CardContent>
@@ -462,6 +463,7 @@ export default function FindingDetailPage() {
 // 缩略图走服务端缩略图（原图太大，一次加载几十张会破图），悬停放大、
 // 点击弹层看细节；下载在弹层里单独给按钮。
 function FindingShots({ taskId, findingId }: { taskId?: string; findingId: string }) {
+  const { t, tf } = useT();
   const [all, setAll] = React.useState<TaskArtifact[]>([]);
   const [expanded, setExpanded] = React.useState(false);
   const [preview, setPreview] = React.useState<TaskArtifact | null>(null);
@@ -545,7 +547,7 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
     <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
       <DialogContent className="max-w-5xl">
         <DialogHeader>
-          <DialogTitle className="text-base">从任务证据中挑选（归属到本漏洞）</DialogTitle>
+          <DialogTitle className="text-base">{t("fd.pickFromTask")}（归属到本漏洞）</DialogTitle>
         </DialogHeader>
         {candidates.length === 0 ? (
           <p className="text-muted-foreground text-sm">
@@ -641,12 +643,12 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
                     setPickerOpen(true);
                   }}
                 >
-                  从任务证据中挑选
+                  {t("fd.pickFromTask")}
                 </Button>
               )}
               <Button size="sm" variant="outline" asChild>
                 <Link href={`/function/tasks/detail?id=${taskId}&tab=overview`}>
-                  查看任务总览 <ArrowUpRightIcon className="size-3.5" />
+                  {t("fd.viewTaskOverview")} <ArrowUpRightIcon className="size-3.5" />
                 </Link>
               </Button>
             </div>
@@ -661,7 +663,7 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-sm">
-            现场证据（{own.length}）
+            {tf("fd.sceneEvidenceN", "现场证据（{n}）", { n: own.length })}
             <span className="font-normal text-muted-foreground text-xs">
               {" "}
               · 仅显示归属本漏洞的图片与文档（图片 {images.length} / 文档 {docs.length}）
@@ -675,10 +677,10 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
                 setPickerOpen(true);
               }}
             >
-              添加证据
+              {t("fd.addEvidence")}
             </Button>
             <Button size="sm" variant="outline" onClick={() => setExpanded((v) => !v)}>
-              {expanded ? "收起" : "展开查看"}
+              {expanded ? tf("common.collapse", "收起") : t("fd.expandView")}
             </Button>
           </CardTitle>
         </CardHeader>

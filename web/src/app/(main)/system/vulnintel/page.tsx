@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n/i18n-provider";
 import type { VulnIntelStatus } from "@/lib/types";
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -54,6 +55,7 @@ function fmtTime(v?: string): string {
 // 原先这页只读,失败原因藏在 badge 的 title 里,也没有任何配置入口——
 // 现在配置、诊断、修复动作都在同一页。
 export default function VulnintelPage() {
+  const { t, tf } = useT();
   const [status, setStatus] = React.useState<VulnIntelStatus | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
@@ -175,10 +177,10 @@ export default function VulnintelPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <ShieldAlertIcon className="size-5" />
-          <h1 className="text-lg font-semibold">漏洞情报</h1>
+          <h1 className="text-lg font-semibold">{t("vi.title")}</h1>
           {status && (
             <Badge variant={status.enabled ? "default" : "secondary"}>
-              {status.enabled ? "同步开启" : "同步关闭"}
+              {status.enabled ? t("vi.syncOn") : t("vi.syncOff")}
             </Badge>
           )}
           {status?.sync_running && (
@@ -193,7 +195,7 @@ export default function VulnintelPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={probe} disabled={probing}>
             <PlugZapIcon className={"mr-1 size-4" + (probing ? " animate-pulse" : "")} />
-            测试连通性
+            {t("vi.testConn")}
           </Button>
           {status?.sync_running && (
             <Button
@@ -204,16 +206,16 @@ export default function VulnintelPage() {
               disabled={cancelling}
             >
               <SquareIcon className="mr-1 size-4" />
-              {cancelling ? "中断中…" : "中断同步"}
+              {cancelling ? t("vi.stopping") : t("vi.stopSync")}
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={syncNow} disabled={syncing}>
             <RefreshCwIcon className={"mr-1 size-4" + (syncing ? " animate-spin" : "")} />
-            立即同步
+            {t("vi.syncNow")}
           </Button>
           <Button variant="outline" size="sm" onClick={load} disabled={loading}>
             <RefreshCwIcon className={"mr-1 size-4" + (loading ? " animate-spin" : "")} />
-            刷新
+            {t("common.refresh")}
           </Button>
         </div>
       </div>
@@ -226,7 +228,7 @@ export default function VulnintelPage() {
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                  <DatabaseIcon className="size-4" /> CVE 记录
+                  <DatabaseIcon className="size-4" /> {t("vi.cveRecords")}
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -235,7 +237,7 @@ export default function VulnintelPage() {
             </Card>
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">KEV 在野利用</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">{t("vi.kev")}</CardTitle>
               </CardHeader>
               <CardContent>
                 <p className="text-2xl font-semibold tabular-nums text-red-500">{status.counts.kev.toLocaleString()}</p>
@@ -243,7 +245,7 @@ export default function VulnintelPage() {
             </Card>
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">PoC 仓库</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">{t("vi.pocRepo")}</CardTitle>
               </CardHeader>
               <CardContent>
                 <p className="text-2xl font-semibold tabular-nums">{status.counts.pocs.toLocaleString()}</p>
@@ -251,7 +253,7 @@ export default function VulnintelPage() {
             </Card>
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">EPSS 已评分</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">{t("vi.epssScored")}</CardTitle>
               </CardHeader>
               <CardContent>
                 <p className="text-2xl font-semibold tabular-nums">
@@ -266,16 +268,16 @@ export default function VulnintelPage() {
 
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">同步配置</CardTitle>
+              <CardTitle className="text-sm font-medium">{t("vi.syncConfig")}</CardTitle>
               <CardDescription className="text-xs">
-                凭据只写不读：留空表示保持当前值不变。改完点「保存配置」，下一轮同步生效。
+                凭据只写不读：留空表示保持当前值不变。改完点「{t("vi.saveConfig")}」，下一轮同步生效。
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex items-center gap-3">
                 <Switch checked={!!status.enabled} onCheckedChange={toggleEnabled} id="vi-enabled" />
                 <Label htmlFor="vi-enabled" className="text-sm">
-                  开启定时同步
+                  {t("vi.enableSchedule")}
                 </Label>
                 <span className="text-muted-foreground text-xs">{status.next_tick_hint}</span>
               </div>
@@ -369,7 +371,7 @@ export default function VulnintelPage() {
               <div className="flex justify-end">
                 <Button size="sm" onClick={saveConfig} disabled={saving}>
                   <SaveIcon className="mr-1 size-4" />
-                  保存配置
+                  {t("vi.saveConfig")}
                 </Button>
               </div>
             </CardContent>
@@ -377,17 +379,17 @@ export default function VulnintelPage() {
 
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">同步状态</CardTitle>
+              <CardTitle className="text-sm font-medium">{t("vi.syncStatus")}</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b text-left text-muted-foreground">
-                      <th className="py-2 pr-4 font-medium">数据源</th>
-                      <th className="py-2 pr-4 font-medium">最近同步</th>
-                      <th className="py-2 pr-4 font-medium">本轮处理</th>
-                      <th className="py-2 pr-4 font-medium">状态</th>
+                      <th className="py-2 pr-4 font-medium">{t("vi.source")}</th>
+                      <th className="py-2 pr-4 font-medium">{t("vi.lastSync")}</th>
+                      <th className="py-2 pr-4 font-medium">{t("vi.processed")}</th>
+                      <th className="py-2 pr-4 font-medium">{t("common.status")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -418,7 +420,7 @@ export default function VulnintelPage() {
                               )}
                             </div>
                           ) : (
-                            <Badge variant="default">正常</Badge>
+                            <Badge variant="default">{t("vi.ok")}</Badge>
                           )}
                         </td>
                       </tr>
@@ -432,7 +434,7 @@ export default function VulnintelPage() {
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-sm font-medium">
-                <FolderGitIcon className="size-4" /> nuclei 模板库
+                <FolderGitIcon className="size-4" /> {t("vi.nucleiRepo")}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -460,7 +462,7 @@ export default function VulnintelPage() {
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 text-sm font-medium">
-                  <ActivityIcon className="size-4" /> 连通性自检
+                  <ActivityIcon className="size-4" /> {t("vi.connCheck")}
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -468,7 +470,7 @@ export default function VulnintelPage() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b text-left text-muted-foreground">
-                        <th className="py-2 pr-4 font-medium">数据源</th>
+                        <th className="py-2 pr-4 font-medium">{t("vi.source")}</th>
                         <th className="py-2 pr-4 font-medium">结果</th>
                         <th className="py-2 pr-4 font-medium">耗时</th>
                         <th className="py-2 pr-4 font-medium">说明</th>

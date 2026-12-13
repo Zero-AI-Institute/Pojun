@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n/i18n-provider";
 import type { MCPServer, MCPTool, Agent } from "@/lib/types";
 
 type Transport = "stdio" | "http" | "sse";
@@ -257,6 +258,7 @@ function McpHealthBadge({ server }: { server: MCPServer }) {
 }
 
 export default function MCPPage() {
+  const { t, tf } = useT();
   const [servers, setServers] = React.useState<MCPServer[]>([]);
   const [agents, setAgents] = React.useState<Agent[]>([]);
   const [visibility, setVisibility] = React.useState<Record<number, string[]>>({});
@@ -590,7 +592,7 @@ export default function MCPPage() {
     return (
       <div className="flex flex-col gap-3 py-4">
         <div className="flex items-center justify-between">
-          <span className="text-muted-foreground text-sm">{tools.length} 个工具</span>
+          <span className="text-muted-foreground text-sm">{tf("mcp.toolsN", "{n} 个工具", { n: tools.length })}</span>
           <Button size="sm" variant="outline" disabled={refreshing} onClick={refreshTools}>
             <RefreshCwIcon className={refreshing ? "animate-spin" : ""} /> 刷新
           </Button>
@@ -621,12 +623,12 @@ export default function MCPPage() {
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div>
         <h1 className="font-semibold text-xl tracking-tight">MCP</h1>
-        <p className="text-muted-foreground text-sm">外部 MCP 工具服务器 · 按 Agent 授权可见</p>
+        <p className="text-muted-foreground text-sm">{t("mcp.subtitle")}</p>
       </div>
 
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline gap-2">
-          <h2 className="font-medium text-sm">常用 MCP 预设</h2>
+          <h2 className="font-medium text-sm">{t("mcp.presets")}</h2>
           <span className="text-muted-foreground text-xs">
             点击即填充配置，确认后再保存（依赖见每个预设的说明）
           </span>
@@ -640,13 +642,13 @@ export default function MCPPage() {
               className="flex flex-col items-start gap-1 rounded-lg border bg-card p-3 text-left transition hover:border-primary/60 hover:shadow-sm"
             >
               <span className="flex items-center gap-2 font-medium text-sm">
-                <ServerIcon className="size-4 text-muted-foreground" /> {p.title}
+                <ServerIcon className="size-4 text-muted-foreground" /> {tf(`mcp.preset.${p.name}.title`, p.title)}
               </span>
               <span className="line-clamp-2 text-muted-foreground text-xs leading-relaxed">
-                {p.description}
+                {tf(`mcp.preset.${p.name}.desc`, p.description)}
               </span>
               {p.requires ? (
-                <span className="text-[11px] text-muted-foreground/80">{p.requires}</span>
+                <span className="text-[11px] text-muted-foreground/80">{tf(`mcp.preset.${p.name}.requires`, p.requires)}</span>
               ) : null}
               {p.tools?.length ? (
                 <span className="text-[11px] text-muted-foreground/80">
@@ -665,7 +667,7 @@ export default function MCPPage() {
           className="flex min-h-[116px] flex-col items-center justify-center gap-2 rounded-xl border border-foreground/70 border-dashed text-foreground/70 transition hover:bg-muted/60 hover:shadow-sm"
         >
           <PlusIcon className="size-6" />
-          <span className="text-sm">添加 MCP</span>
+          <span className="text-sm">{t("mcp.add")}</span>
         </button>
 
         {servers.map((s) => (
@@ -701,7 +703,7 @@ export default function MCPPage() {
             </CardHeader>
             <CardContent className="grid gap-3">
               <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
-                {mcpToolCount(s) > 0 ? `${mcpToolCount(s)} 个工具` : "尚未发现工具"}
+                {mcpToolCount(s) > 0 ? tf("mcp.toolsN", "{n} 个工具", { n: mcpToolCount(s) }) : tf("mcp.noTools", "尚未发现工具")}
                 {s.tools_changed ? (
                   <Badge variant="outline" className="border-amber-500/50 text-amber-600" title={s.tools_hash_at || "工具描述与上次发现不同"}>
                     描述已变更
@@ -719,7 +721,7 @@ export default function MCPPage() {
                 </p>
               ) : null}
               <div className="grid gap-2" onClick={(e) => e.stopPropagation()}>
-                <span className="text-muted-foreground text-xs">可见性（按 Agent 授权）</span>
+                <span className="text-muted-foreground text-xs">{t("mcp.visibility")}</span>
                 <div className="flex flex-wrap gap-x-4 gap-y-2">
                   {agents.map((a) => (
                     <label key={a.key} className="flex items-center gap-2 text-sm">
@@ -743,7 +745,7 @@ export default function MCPPage() {
           className="w-full data-[side=right]:sm:max-w-lg"
         >
           <SheetHeader>
-            <SheetTitle>{editing ? editing.name : "添加 MCP 服务器"}</SheetTitle>
+            <SheetTitle>{editing ? editing.name : t("mcp.addServer")}</SheetTitle>
             <SheetDescription>
               stdio（本地起进程）或 http（远程 Streamable HTTP）
             </SheetDescription>

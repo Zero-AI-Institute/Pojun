@@ -36,6 +36,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n/i18n-provider";
 import type { C2NativeEvent, C2NativeListener, C2NativeSession, C2NativeTask } from "@/lib/types";
 
 // 原生 C2（脚本植入体）：HTTP Beacon 监听器 + HMAC 注册 + AES-GCM 会话。
@@ -63,6 +64,7 @@ const sessionBadgeVariant = (s: string) =>
   s === "online" ? "default" : s === "pending" ? "outline" : s === "rejected" ? "destructive" : "secondary";
 
 export function C2NativeCard() {
+  const { t, tf } = useT();
   const [listeners, setListeners] = React.useState<C2NativeListener[]>([]);
   const [sessions, setSessions] = React.useState<C2NativeSession[]>([]);
   const [selectedListener, setSelectedListener] = React.useState<number | null>(null);
@@ -249,7 +251,7 @@ export function C2NativeCard() {
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
         <div>
           <CardTitle className="flex items-center gap-2 text-base">
-            <TerminalIcon className="size-4" /> 原生 C2（脚本植入体）
+            <TerminalIcon className="size-4" /> {t("c2n.title")}
           </CardTitle>
           <p className="text-muted-foreground mt-1 text-xs">
             HTTP Beacon 监听器 + 脚本植入体（PowerShell 7 / Python）。植入体注册后
@@ -261,7 +263,7 @@ export function C2NativeCard() {
             <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} />
           </Button>
           <Button onClick={() => setCreateOpen(true)}>
-            <PlusIcon className="size-4" /> 新建监听器
+            <PlusIcon className="size-4" /> {t("c2n.new")}
           </Button>
         </div>
       </CardHeader>
@@ -269,19 +271,19 @@ export function C2NativeCard() {
         <Table className="table-fixed w-full">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-28">名称</TableHead>
-              <TableHead className="w-40">监听地址</TableHead>
-              <TableHead className="w-24">状态</TableHead>
-              <TableHead className="w-28">在线会话</TableHead>
-              <TableHead className="w-auto">回连基地址</TableHead>
-              <TableHead className="w-40 text-right">操作</TableHead>
+              <TableHead className="w-28">{t("tasks.table.name")}</TableHead>
+              <TableHead className="w-40">{t("c2n.addr")}</TableHead>
+              <TableHead className="w-24">{t("common.status")}</TableHead>
+              <TableHead className="w-28">{t("c2n.onlineSessions")}</TableHead>
+              <TableHead className="w-auto">{t("c2n.baseUrl")}</TableHead>
+              <TableHead className="w-40 text-right">{t("common.actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {listeners.length === 0 && (
               <TableRow>
                 <TableCell colSpan={6} className="text-muted-foreground py-8 text-center text-sm">
-                  {loading ? "加载中…" : "还没有原生 C2 监听器"}
+                  {loading ? t("common.loading") : t("c2n.empty")}
                 </TableCell>
               </TableRow>
             )}
@@ -310,7 +312,7 @@ export function C2NativeCard() {
                   <TableCell>{statusBadge(l.status)}</TableCell>
                   <TableCell className="text-xs">
                     {online}
-                    {waiting > 0 && <span className="text-muted-foreground">（待审批 {waiting}）</span>}
+                    {waiting > 0 && <span className="text-muted-foreground">（{t("c2n.pendingN", { n: waiting })}）</span>}
                   </TableCell>
                   <TableCell className="truncate font-mono text-xs" title={l.base_url}>
                     {l.base_url || "—"}
@@ -351,14 +353,14 @@ export function C2NativeCard() {
           <div className="rounded-lg border">
             <div className="flex items-center justify-between border-b px-3 py-2 text-xs font-medium">
               <span className="flex items-center gap-1">
-                <MonitorIcon className="size-3.5" /> 会话（{visibleSessions.length}
-                {pendingCount > 0 && <>，待审批 {pendingCount}</>}）
+                <MonitorIcon className="size-3.5" /> {t("c2n.sessions")}（{visibleSessions.length}
+                {pendingCount > 0 && <>，{t("c2n.pendingN", { n: pendingCount })}</>}）
               </span>
-              <span className="text-muted-foreground">{selectedListener ? "已选监听器" : "全部监听器"}</span>
+              <span className="text-muted-foreground">{selectedListener ? t("c2n.pickedListener") : t("c2n.allListeners")}</span>
             </div>
             <div className="max-h-72 overflow-auto">
               {visibleSessions.length === 0 && (
-                <p className="text-muted-foreground p-3 text-xs">暂无会话。生成载荷并在目标执行后，注册记录会出现在这里等待审批。</p>
+                <p className="text-muted-foreground p-3 text-xs">{t("c2n.noSessions")}</p>
               )}
               {visibleSessions.map((s) => (
                 <div
@@ -393,7 +395,7 @@ export function C2NativeCard() {
                         title="批准上线（之后才能下发任务）"
                         onClick={() => void decideSession(s, true)}
                       >
-                        <CheckIcon className="size-3" /> 批准
+                        <CheckIcon className="size-3" /> {t("assets.approve")}
                       </Button>
                       <Button
                         size="sm"
@@ -403,7 +405,7 @@ export function C2NativeCard() {
                         title="拒绝（终态，密钥丢弃）"
                         onClick={() => void decideSession(s, false)}
                       >
-                        <XIcon className="size-3" /> 拒绝
+                        <XIcon className="size-3" /> {t("assets.reject")}
                       </Button>
                     </span>
                   )}
@@ -414,7 +416,7 @@ export function C2NativeCard() {
 
           <div className="rounded-lg border">
             <div className="flex items-center justify-between border-b px-3 py-2 text-xs font-medium">
-              <span>任务控制台</span>
+              <span>{t("c2n.taskConsole")}</span>
               <span className="text-muted-foreground">
                 {selectedSession
                   ? `${selectedSession.username}@${selectedSession.host}（${c2Label(selectedSession.status)}）`
@@ -426,9 +428,9 @@ export function C2NativeCard() {
                 <p className="text-muted-foreground text-xs">
                   {selectedSession
                     ? selectedSession.status === "online"
-                      ? "暂无任务"
-                      : `会话${c2Label(selectedSession.status)}：只有「在线」会话能下发任务`
-                    : "先在左侧选择一条在线会话"}
+                      ? tf("c2n.noTasks", "暂无任务")
+                      : tf("c2n.sessionNotOnline", "会话：只有「在线」会话能下发任务")
+                    : t("c2n.pickSession")}
                 </p>
               )}
               {[...tasks].reverse().map((t) => (
@@ -492,12 +494,12 @@ export function C2NativeCard() {
                   onClick={() => void run()}
                   disabled={!selectedSession || selectedSession.status !== "online" || !command.trim() || running}
                 >
-                  <SendIcon className="size-4" /> 下发
+                  <SendIcon className="size-4" /> {t("c2n.dispatch")}
                 </Button>
               </div>
               <label className="text-muted-foreground mt-1 flex items-center gap-2 text-xs">
                 <input type="checkbox" checked={requireApproval} onChange={(e) => setRequireApproval(e.target.checked)} />
-                需要审批后才下发
+                {t("c2n.approveFirst")}
               </label>
             </div>
           </div>
@@ -505,7 +507,7 @@ export function C2NativeCard() {
 
         {selectedListener && events.length > 0 && (
           <div className="rounded-lg border">
-            <div className="border-b px-3 py-2 text-xs font-medium">监听器事件</div>
+            <div className="border-b px-3 py-2 text-xs font-medium">{t("c2n.events")}</div>
             <div className="max-h-40 overflow-auto p-3 text-xs">
               {events.map((e) => (
                 <div key={e.id} className="flex gap-2 border-b py-1 last:border-0">

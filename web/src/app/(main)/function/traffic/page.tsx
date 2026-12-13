@@ -46,6 +46,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { api } from "@/lib/api";
 import { useStoredSortPreference } from "@/lib/sort-preference";
 import type { TrafficDetail, TrafficExchange, TrafficHost, TrafficResp } from "@/lib/types";
+import { useT } from "@/lib/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 
 function fmtTime(ts: string) {
@@ -114,6 +115,7 @@ const SORT_STORAGE_KEY = "traffic-sort";
 const STATUS_BUCKETS = ["2xx", "3xx", "4xx", "5xx"];
 
 export default function TrafficPage() {
+  const { t, tf } = useT();
   const [selectedFlows, setSelectedFlows] = React.useState<Set<string>>(() => new Set());
   const [linking, setLinking] = React.useState(false);
   const [page, setPage] = React.useState(0);
@@ -344,12 +346,12 @@ export default function TrafficPage() {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="font-semibold text-xl tracking-tight">流量</h1>
-          <p className="text-muted-foreground text-sm">全局录制代理 · 所有 HTTP 往来</p>
+          <h1 className="font-semibold text-xl tracking-tight">{t("traffic.title")}</h1>
+          <p className="text-muted-foreground text-sm">{t("traffic.subtitle")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           <Button variant="outline" size="sm" className="h-8" onClick={() => setRetentionOpen(true)}>
-            <TimerResetIcon className="size-3.5" /> 保留策略
+            <TimerResetIcon className="size-3.5" /> {t("traffic.retention")}
           </Button>
           <span
             className={cn(
@@ -360,11 +362,11 @@ export default function TrafficPage() {
             )}
           >
             <RadioTowerIcon className="size-3.5" />
-            {traffic?.enabled ? "录制中" : "已停用"}
+            {traffic?.enabled ? t("traffic.recording") : t("traffic.disabled")}
           </span>
           {traffic?.proxy && <span className="font-mono text-muted-foreground text-xs">{traffic.proxy}</span>}
           <span className="text-muted-foreground text-xs">
-            共 <span className="tabular-nums">{traffic?.count ?? 0}</span> 条
+            {t("traffic.totalPrefix")} <span className="tabular-nums">{traffic?.count ?? 0}</span> {t("traffic.totalUnit")}
           </span>
         </div>
       </div>
@@ -375,7 +377,9 @@ export default function TrafficPage() {
           <PopoverTrigger asChild>
             <Button variant="outline" size="sm" className="h-8">
               <ListChecksIcon className="size-3.5" />
-              {selectedHosts.length > 0 ? `选择目标（${selectedHosts.length}）` : "选择目标…"}
+              {selectedHosts.length > 0
+                ? tf("traffic.pickHostsN", "选择目标（{n}）", { n: selectedHosts.length })
+                : t("traffic.pickHosts")}
             </Button>
           </PopoverTrigger>
           <PopoverContent
@@ -384,7 +388,7 @@ export default function TrafficPage() {
             collisionPadding={16}
           >
             <div className="flex items-center justify-between border-b px-3 py-2">
-              <span className="font-medium text-muted-foreground text-xs">按目标批量删除</span>
+              <span className="font-medium text-muted-foreground text-xs">{t("traffic.batchDeleteByHost")}</span>
               <div className="flex items-center gap-1">
                 {hosts.length > 0 && (
                   <Tooltip>
@@ -412,14 +416,14 @@ export default function TrafficPage() {
                     className="h-6 px-2 text-xs"
                     onClick={() => setSelectedHosts(allSelected ? [] : hosts.map((h) => h.host))}
                   >
-                    {allSelected ? "取消全选" : "全选"}
+                    {allSelected ? tf("common.deselectAll", "取消全选") : tf("common.selectAll", "全选")}
                   </Button>
                 )}
               </div>
             </div>
             <div className="max-h-64 overflow-y-auto">
               {hosts.length === 0 ? (
-                <div className="px-3 py-6 text-center text-muted-foreground text-xs">暂无流量记录</div>
+                <div className="px-3 py-6 text-center text-muted-foreground text-xs">{t("traffic.empty")}</div>
               ) : (
                 sortedHosts.map((h, index) => (
                   <label
@@ -453,7 +457,7 @@ export default function TrafficPage() {
                   setPickerOpen(false);
                 }}
               >
-                删除选中（{selectedHosts.length}）
+                {tf("traffic.deleteSelectedN", "删除选中（{n}）", { n: selectedHosts.length })}
               </Button>
             </div>
           </PopoverContent>
@@ -470,7 +474,7 @@ export default function TrafficPage() {
           onClick={() => setDeleteMode("filter")}
         >
           <Trash2Icon className="size-3.5" />
-          删除该目标
+          {t("traffic.deleteThisHost")}
         </Button>
         {/* Outline rather than a second destructive button: this one ignores every
             filter, so it must not look one mis-click away from "删除该目标". */}
@@ -483,12 +487,12 @@ export default function TrafficPage() {
           onClick={() => setDeleteMode("all")}
         >
           <EraserIcon className="size-3.5" />
-          清空全部
+          {t("traffic.clearAll")}
         </Button>
         <div className="relative w-full sm:max-w-sm sm:flex-1">
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="搜索全部（URL / 方法 / 类型 / 状态码…）"
+            placeholder={t("traffic.searchAll")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="h-8 pl-8"
@@ -496,10 +500,10 @@ export default function TrafficPage() {
         </div>
         <Select value={method} onValueChange={setMethod}>
           <SelectTrigger size="sm" className="w-full sm:w-32">
-            <SelectValue placeholder="方法" />
+            <SelectValue placeholder={t("traffic.method")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部方法</SelectItem>
+            <SelectItem value="all">{t("traffic.allMethods")}</SelectItem>
             {METHODS.map((m) => (
               <SelectItem key={m} value={m}>
                 {m}
@@ -514,7 +518,7 @@ export default function TrafficPage() {
           <SelectContent>
             {PAGE_SIZES.map((n) => (
               <SelectItem key={n} value={String(n)}>
-                {n} / 页
+                {n} {t("traffic.perPage")}
               </SelectItem>
             ))}
           </SelectContent>
@@ -550,7 +554,7 @@ export default function TrafficPage() {
 
       {/* Advanced filters (issue #177): narrow 660k+ exchanges down to the one packet. */}
       <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-2 py-1.5">
-        <span className="pl-1 font-medium text-muted-foreground text-xs">高级筛选</span>
+        <span className="pl-1 font-medium text-muted-foreground text-xs">{t("traffic.advancedFilter")}</span>
         <div className="relative w-full sm:w-56">
           <Input
             placeholder="响应内容（正文关键词，≥3字）"
@@ -603,19 +607,21 @@ export default function TrafficPage() {
         {hasAdvancedFilter ? (
           <Button variant="ghost" size="sm" className="h-8" onClick={resetAdvancedFilters}>
             <FilterXIcon className="size-3.5" />
-            清除筛选
+            {t("traffic.clearFilters")}
           </Button>
         ) : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-muted-foreground text-sm">已选 {selectedFlows.size} 条流量</span>
+        <span className="text-muted-foreground text-sm">
+          {tf("traffic.selectedCount", "已选 {n} 条流量", { n: selectedFlows.size })}
+        </span>
         <Button variant="outline" size="sm" disabled={selectedFlows.size === 0} onClick={() => setLinking(true)}>
-          关联到漏洞
+          {t("traffic.linkFinding")}
         </Button>
         {selectedFlows.size > 0 ? (
           <Button variant="ghost" size="sm" onClick={() => setSelectedFlows(new Set())}>
-            清空选择
+            {t("traffic.clearSelection")}
           </Button>
         ) : null}
       </div>
@@ -651,7 +657,7 @@ export default function TrafficPage() {
                     className="hidden w-36 md:table-cell"
                   />
                   <TableHead className="hidden w-44 md:table-cell">host</TableHead>
-                  <TableHead className="w-20">方法</TableHead>
+                  <TableHead className="w-20">{t("traffic.method")}</TableHead>
                   <TableHead>URL</TableHead>
                   <SortableHead
                     field="status"

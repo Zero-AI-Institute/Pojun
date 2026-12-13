@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
+import { useT } from "@/lib/i18n/i18n-provider";
 import type { C2Config, ListenerSession, ListenerView } from "@/lib/types";
 
 import { C2NativeCard } from "./_components/c2-native-card";
@@ -43,6 +44,7 @@ function fmtTime(iso: string): string {
 }
 
 export default function C2Page() {
+  const { t, tf } = useT();
   // ── C2 出口配置 ──
   const [cfg, setCfg] = React.useState<C2Config | null>(null);
   const [mode, setMode] = React.useState<string>("direct");
@@ -185,7 +187,7 @@ export default function C2Page() {
             回连地址以此配置解析，无需自行判断网络形态。
           </p>
           <div className="grid gap-2 sm:max-w-sm">
-            <Label>出口形态</Label>
+            <Label>{t("c2.mode")}</Label>
             <Select value={mode} onValueChange={setMode}>
               <SelectTrigger>
                 <SelectValue />
@@ -232,11 +234,11 @@ export default function C2Page() {
           )}
           <div>
             <Button onClick={saveCfg} disabled={savingCfg}>
-              {savingCfg ? "保存中…" : "保存配置"}
+              {savingCfg ? tf("common.saving", "保存中…") : t("c2.saveConfig")}
             </Button>
             {cfg && (
               <span className="text-muted-foreground ml-3 text-sm">
-                当前：<b>{MODE_LABEL[cfg.mode] ?? cfg.mode}</b>
+                {t("c2.current")}<b>{MODE_LABEL[cfg.mode] ?? cfg.mode}</b>
                 {cfg.ssh ? ` · ${cfg.ssh}` : ""}
               </span>
             )}
@@ -249,31 +251,31 @@ export default function C2Page() {
         <CardHeader>
           <CardTitle className="flex items-center justify-between text-base">
             <span className="flex items-center gap-2">
-              <RadioTower className="size-4" /> 回连接收器（{listeners.length}）
+              <RadioTower className="size-4" /> {tf("c2.receiversN", "回连接收器（{n}）", { n: listeners.length })}
             </span>
             <Button size="sm" variant="outline" onClick={() => void loadListeners()} disabled={refreshing}>
-              <RefreshCwIcon className={refreshing ? "animate-spin" : ""} /> 刷新
+              <RefreshCwIcon className={refreshing ? "animate-spin" : ""} /> {t("common.refresh")}
             </Button>
           </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="grid items-end gap-2 sm:grid-cols-[1fr_140px_auto]">
             <div className="grid gap-1">
-              <Label>监听器名称</Label>
+              <Label>{t("c2.listenerName")}</Label>
               <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例如 shell-main" />
             </div>
             <div className="grid gap-1">
-              <Label>端口（1024-65535）</Label>
+              <Label>{t("c2.port")}</Label>
               <Input value={port} onChange={(e) => setPort(e.target.value)} placeholder="4444" inputMode="numeric" />
             </div>
             <Button onClick={() => void startListener()} disabled={starting}>
-              <PlayIcon /> {starting ? "启动中…" : "启动监听"}
+              <PlayIcon /> {starting ? tf("c2.starting", "启动中…") : t("c2.startListener")}
             </Button>
           </div>
 
           {listeners.length === 0 && (
             <p className="text-muted-foreground text-sm">
-              暂无运行中的监听器。agent 在任务里调 <code>listener_start</code> 也会走到这里（启停需人工审批）。
+              {t("c2.emptyListeners")}
             </p>
           )}
 
@@ -284,7 +286,7 @@ export default function C2Page() {
                 <span className="font-mono text-sm">:{l.port}</span>
                 <span className="text-muted-foreground text-sm">起于 {fmtTime(l.started_at)}</span>
                 <Badge variant={l.sessions.some((s) => s.open) ? "default" : "outline"}>
-                  {l.sessions.length} 会话
+                  {tf("c2.sessionsN", "{n} 会话", { n: l.sessions.length })}
                 </Badge>
                 <div className="grow" />
                 <Button
@@ -292,16 +294,16 @@ export default function C2Page() {
                   variant="ghost"
                   onClick={() => setExpanded(expanded === l.name ? null : l.name)}
                 >
-                  {expanded === l.name ? "收起会话" : "查看会话"}
+                  {expanded === l.name ? t("c2.hideSessions") : t("c2.viewSessions")}
                 </Button>
                 <Button size="sm" variant="outline" className="text-destructive" onClick={() => setPendingStop(l)}>
-                  <SquareIcon /> 停止
+                  <SquareIcon /> {t("c2.stop")}
                 </Button>
               </div>
               {expanded === l.name && (
                 <div className="border-t">
                   {l.sessions.length === 0 ? (
-                    <p className="text-muted-foreground p-3 text-sm">尚无回连会话。</p>
+                    <p className="text-muted-foreground p-3 text-sm">{t("c2.noSessions")}</p>
                   ) : (
                     l.sessions.map((s) => <SessionRow key={s.id} s={s} />)
                   )}

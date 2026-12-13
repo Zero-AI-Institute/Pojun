@@ -13,7 +13,9 @@ export interface CurrentUser {
 export const auth = {
   getToken(): string | null {
     if (typeof window === "undefined") return null;
-    // Mock demo：无真实登录，返回一个假 token 让路由守卫放行、直接进主界面。
+    // Mock demo：无真实登录，返回一个假 token 让路由守卫放行、直接进主界面；
+    // 写 localStorage["pojun_token.mock-logout"]="1" 可模拟「已登出」，预览登录页。
+    if (localStorage.getItem(`${TOKEN_KEY}.mock-logout`) === "1") return localStorage.getItem(TOKEN_KEY);
     return localStorage.getItem(TOKEN_KEY) ?? (process.env.NEXT_PUBLIC_MOCK === "1" ? "mock-demo" : null);
   },
 

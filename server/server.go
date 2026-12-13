@@ -26,9 +26,11 @@ import (
 	"github.com/Autumn-27/norma/transcript"
 	"github.com/chu0119/pojun/agent"
 	c2native "github.com/chu0119/pojun/c2/native"
+	"github.com/chu0119/pojun/config"
 	"github.com/chu0119/pojun/db"
 	"github.com/chu0119/pojun/egress"
 	"github.com/chu0119/pojun/hostd"
+	"github.com/chu0119/pojun/i18n"
 	"github.com/chu0119/pojun/intercept"
 	"github.com/chu0119/pojun/listener"
 	"github.com/chu0119/pojun/llmpool"
@@ -81,6 +83,10 @@ type Server struct {
 	// TOTP 第二因子（issue #34）：状态文件在 dataDir/mfa，挑战票据在进程内。
 	totp          *totpStore
 	mfaChallenges *mfaChallengeStore
+
+	// 目标连续不可达熔断的退避自动重试（v0.12.19 下放 v0.4.137）。
+	egressMu     sync.Mutex
+	egressResume map[string]*egressResumeState
 
 	// 文档预览（v0.4.21）：Office/PDF 取样转图片，单 worker 串行（LibreOffice
 	// 的 UserInstallation 不能并发），queue 只放 artifact id。
@@ -256,6 +262,15 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	s.totp = newTOTPStore(dataDir)
 	s.mfaChallenges = newMFAChallengeStore()
 	s.reloadAdminGuard()
+	// 界面语言（v0.4.138）：启动时从 settings 表加载 ui_locale 到缓存；
+	// 若表无值且 config.json 带 ui.locale（首装 --lang），则播种一次。
+	if s.m != nil && s.m.pg != nil {
+		if v, ok, _ := s.m.pg.GetSetting("ui_locale"); ok && v != "" {
+			s.setUILocale(v)
+		} else {
+			s.seedUILocaleFromConfig(config.Load().UI.Locale)
+		}
+	}
 	// 资源自适应在设置页开启时可能修改 GOMAXPROCS/GOMEMLIMIT；先记下进程
 	// 启动值（Go 1.25+ 默认按 cgroup 配额算），关闭时才能原样恢复。
 	s.captureBaseRuntime()
@@ -325,7 +340,21 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		defer s.cfgMu.Unlock()
 		return s.llmOn
 	})
-	// Wire DB-stored prompt templates into the agents (新版方案 §3.3 / §5a). With no
+
+	// 目标连续不可达（v0.4.137 下放 v0.12.18/19）：engine 判定命中后由 server 落地
+	// 自动暂停（DB 持久化 + 取消在跑会话 + 补偿），并安排退避自动恢复。
+	s.engine.SetAutoPause(func(t *Task, cause error) {
+		if _, err := s.applyTaskControlWithCause(t, "pause", cause); err != nil {
+			log.Printf("[egress] task %s 自动暂停失败: %v", t.ID, err)
+			return
+		}
+		// 退避自动重试：暂停不是终点，按 5/15/30/60/120 分钟恢复再试；
+		// 仍不可达会再次暂停并进入下一档退避。
+		delay, level := s.scheduleEgressResume(t.ID)
+		s.engine.EmitSystemActivity(t, fmt.Sprintf(
+			"目标连续不可达：已暂停，将在 %s 后自动恢复重试（第 %d 次退避；仍失败则继续按 5/15/30/60/120 分钟递增）。",
+			delay.Round(time.Second), level))
+	}) // Wire DB-stored prompt templates into the agents (新版方案 §3.3 / §5a). With no
 	// override row, agents keep their built-in defaults — behavior is unchanged.
 	if m.pg != nil {
 		agent.PromptOverride = func(key string) (string, bool) {
@@ -398,6 +427,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		s.goBackground(func() { s.evidenceStore().RunGC(s.ctx) })
 		s.goBackground(s.recoverPendingPreviews)              // 文档预览：恢复上次未完成的队列（v0.4.23）
 		s.goBackground(s.recoverEmptyFindingReports)          // 空报告巡检：重启/崩溃后补写被中断的报告（v0.4.63）
+		s.goBackground(s.pruneNotificationHistory)            // 通知历史保留 90 天（v0.12.14 下放 v0.4.137）
 		s.seedPythonInterpreter()                             // 自定义脚本工具:开机检测 python 解释器入库(仅空时)
 		s.goBackground(func() { newScheduler(s).Run(s.ctx) }) // P3 触发器调度(定时/finding/目标事件),仅自定义 agent
 		// 漏洞 IM 推送投递引擎。与 Scheduler 并列但独立：推送的实时性要求(3s)
@@ -483,6 +513,7 @@ func (s *Server) Shutdown() {
 // Close releases process-scoped resources owned by Server. It is safe to call
 // repeatedly; listener.Manager.Stop is idempotent.
 func (s *Server) Close() {
+	s.stopAllEgressResumes()
 	if s == nil {
 		return
 	}
@@ -976,6 +1007,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sessions/revoke-current", s.sessionRevokeCurrent)
 
 	mux.HandleFunc("GET /api/health", s.health)
+	// 顶部状态栏（v0.4.136）：CPU/内存/磁盘/运行时长，JWT 鉴权（默认全局鉴权）。
+	mux.HandleFunc("GET /api/system/statusbar", s.systemStatusBar)
+	// 只读出口状态（v0.4.136）：前端常驻横幅轮询；Peek 语义，不推进轮换。
+	mux.HandleFunc("GET /api/egress/status", s.egressStatusPublic)
 	mux.HandleFunc("GET /api/stats", s.stats)
 	mux.HandleFunc("GET /api/logs", s.getLogs)
 	mux.HandleFunc("GET /api/logs/history", s.getLogsHistory)
@@ -1055,11 +1090,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/scope", s.taskScopeList)
 	mux.HandleFunc("POST /api/tasks/{id}/scope", s.taskScopeAdd)
 	mux.HandleFunc("DELETE /api/tasks/{id}/scope/{sid}", s.taskScopeDelete)
-	mux.HandleFunc("POST /api/tasks/{id}/scope/{sid}/approve", s.taskScopeApprove)   // S1:运营者批准 agent 范围申请
-	mux.HandleFunc("POST /api/tasks/{id}/scope/{sid}/reject", s.taskScopeReject)    // S1:拒绝申请(同值重申报错)
-	mux.HandleFunc("GET /api/tasks/{id}/quarantine", s.taskQuarantineList)          // S1b:范围外资产隔离区
+	mux.HandleFunc("POST /api/tasks/{id}/scope/{sid}/approve", s.taskScopeApprove) // S1:运营者批准 agent 范围申请
+	mux.HandleFunc("POST /api/tasks/{id}/scope/{sid}/reject", s.taskScopeReject)   // S1:拒绝申请(同值重申报错)
+	mux.HandleFunc("GET /api/tasks/{id}/quarantine", s.taskQuarantineList)         // S1b:范围外资产隔离区
 	mux.HandleFunc("DELETE /api/tasks/{id}/quarantine/{qid}", s.taskQuarantineDelete)
-	mux.HandleFunc("GET /api/tasks/{id}/scope-violations", s.taskScopeViolations)   // S2:越界记账(最近记录+24h 计数)
+	mux.HandleFunc("GET /api/tasks/{id}/scope-violations", s.taskScopeViolations)  // S2:越界记账(最近记录+24h 计数)
 	mux.HandleFunc("GET /api/tasks/{id}/goals", s.listGoals)                       // 目标管理:列出本任务全部目标
 	mux.HandleFunc("POST /api/tasks/{id}/goals", s.addGoal)                        // 目标管理:人工新增目标(复活任务)
 	mux.HandleFunc("PATCH /api/tasks/{id}/goals/{gid}", s.editGoal)                // 目标管理:修改目标(复活任务)
@@ -1693,6 +1728,8 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, err.Error())
 		return
 	}
+	// 用户手动控制会接管节奏：取消平台排定的自动恢复并重置退避级别。
+	s.cancelEgressResume(t.ID)
 	writeJSON(w, 200, result)
 }
 
@@ -2128,6 +2165,14 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	log.Printf("[task] 新建任务 #%s «%s» 目标: %s", t.ID, req.Description, req.Goal)
 	// 峰谷调度：高峰期创建的任务自动标记 peak_hold（等低谷再启动）。
 	s.applyPeakHoldToNewTask(t.ID)
+	// 自主推进默认值（issue #147）：跟随设置页 autopilot_default（默认关）。
+	// 请求未显式指定时以设置为准，让「默认关/默认开」在这里真实生效。
+	apc := autopilotConfigFromPG(s.m.pg)
+	if apc.Default {
+		if _, err := s.m.SetTaskAutopilot(t.ID, true); err != nil {
+			log.Printf("[task] #%s 按设置开启自主推进失败: %v", t.ID, err)
+		}
+	}
 	// 共享的建后流程(seed + 种子意图 + 后台目标分解 + engine.Run),与 spawn_task 复用同一段。
 	// launchTask 内部异步,不阻塞 UI —— 目标分解在后台可见地进行。
 	s.launchTask(t, req.Description+" "+req.Goal, req.SeedFirstIntent != nil && *req.SeedFirstIntent)
@@ -4181,6 +4226,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"traffic_retention_days":        s.trafficRetentionDays(),
 		"traffic_evidence_window_hours": s.trafficEvidenceHours(),
 		"traffic_evidence_max_gb":       s.trafficEvidenceMaxGB(),
+		"ui_locale":                     s.uiLocale(),
 		"storage_llm_keep_days":         s.llmKeepDays(),
 		"storage_llm_max_rows":          s.llmMaxRows(),
 		"agent_traffic_binding":         s.m.pg.GetBool(settingAgentTrafficBinding, false),
@@ -4309,6 +4355,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		// 证据模式短窗口与容量上限；LLM 审计留存（0=关闭）。
 		TrafficEvidenceHours *int    `json:"traffic_evidence_window_hours"`
 		TrafficEvidenceMaxGB *int    `json:"traffic_evidence_max_gb"`
+		UILocale             *string `json:"ui_locale"`
 		StorageLLMKeepDays   *int    `json:"storage_llm_keep_days"`
 		StorageLLMMaxRows    *int    `json:"storage_llm_max_rows"`
 		AgentTrafficBinding  *bool   `json:"agent_traffic_binding"`
@@ -4897,6 +4944,19 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// 界面语言（v0.4.138）：五语目录；非法值 400。写 settings 表 + 刷新缓存。
+	if req.UILocale != nil {
+		loc := i18n.NormalizeLocale(*req.UILocale)
+		if loc == "" {
+			writeErr(w, 400, "不支持的语言；可选 zh-CN / en / ru / ja / ko")
+			return
+		}
+		if err := s.m.pg.SetSetting("ui_locale", loc); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		s.setUILocale(loc)
+	}
 	if req.GlobalProxy != nil {
 		if s.proxyLoopsToRecorder(*req.GlobalProxy) {
 			writeErr(w, 400, "全局出口代理不能指向录制代理自身（会形成请求回环，表现为 502/录不到流量）")
@@ -5401,4 +5461,37 @@ func zipDocxFiles(stage, zipPath string) error {
 		_, _ = f.Write(data)
 	}
 	return nil
+}
+
+// pruneNotificationHistory 是通知历史保留策略的后台驱动（v0.12.14 下放 v0.4.137）：
+// 每 24h 清理一次 90 天前的终态投递与不再被引用的已分派事件。pending/sending
+// 与未分派事件永不删。通知表小，但没有保留策略会无限增长。
+func (s *Server) pruneNotificationHistory() {
+	if s.m == nil || s.m.pg == nil {
+		return
+	}
+	const notifyKeepDays = 90
+	run := func() {
+		ctx, cancel := context.WithTimeout(s.ctx, 5*time.Minute)
+		defer cancel()
+		dN, eN, err := s.m.pg.PruneNotificationsBefore(ctx, time.Now().Add(-notifyKeepDays*24*time.Hour))
+		if err != nil {
+			log.Printf("[notify] 历史清理失败: %v", err)
+			return
+		}
+		if dN+eN > 0 {
+			log.Printf("[notify] 历史清理：删除投递 %d 条 / 事件 %d 条（保留 %d 天）", dN, eN, notifyKeepDays)
+		}
+	}
+	run() // 启动即清一次
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-t.C:
+			run()
+		}
+	}
 }
