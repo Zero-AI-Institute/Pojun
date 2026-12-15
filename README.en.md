@@ -11,7 +11,6 @@
 > Pojun — the seventh star of the Big Dipper, the star of decisive action.<br/>
 > Find the crack in the perimeter, and prove it.
 
-[![Release](https://img.shields.io/github/v/release/chu0119/Pojun?label=Release&color=red)](https://github.com/chu0119/Pojun/releases)
 [![CI](https://github.com/chu0119/Pojun/actions/workflows/ci.yml/badge.svg)](https://github.com/chu0119/Pojun/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white)
@@ -44,6 +43,12 @@
 ```bash
 curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
 ```
+
+The installer first asks for the **interface language** (中文 / English / Русский /
+日本語 / 한국어 — Enter for the default); everything after that runs in that language
+and the installed console comes up in it. Then it walks through deployment mode
+(binary / Docker), an outbound proxy (empty = direct), and the pentest toolchain
+(full / lean / skip — lean & skip can be topped up later from the Host Environment page).
 
 **macOS 13+ (Apple Silicon / Intel, one command, no sudo):**
 
@@ -85,19 +90,6 @@ docker compose up -d
 
 ---
 
-## 🆕 Notable recent updates
-
-| Update | What it means |
-|---|---|
-| **UI in 5 languages** | 中文 / English / Русский / 日本語 / 한국어: chosen at install, survives upgrades, switchable in Settings — badges, tables, forms and server messages included |
-| **Egress circuit breaker & self-healing** | Repeated connect failures trip the breaker, back off 5→15→30→60→120 min, recover automatically and resume paused tasks — a network outage no longer kills the engagement |
-| **Scheduling resilience** | Peak/valley power-pricing auto pause-resume, crash-restart recovery, in-place restart of timed-out tasks (graph and findings untouched) |
-| **Planning visibility** | Every planner round, timeout and failure is visible inline on the task page — no more black box |
-| **Notifications & retention** | DingTalk / WeCom / Feishu / Telegram / Webhook delivery with retries; traffic retention policy with a fail-closed protection set |
-
-> The internal edition adds another capability generation on top: **honeypot-resistant execution sandbox, OPSEC governance hub, post-exploitation four-domain state machine, and a cyber-crime crackdown module** — see the [📌 internal edition announcement](https://github.com/chu0119/Pojun/issues/133).
-
----
 
 ## Why Pojun
 
@@ -155,7 +147,7 @@ nodes — fully unattended.
 3. **Multi attack surface**: AI/LLM, cloud/K8s, Windows AD, 15 middleware protocol
    libraries (MQTT/AMQP/Kafka…), wireless/hardware, smart contracts — not just web scanning.
 4. **Egress infrastructure**: proxy pool + Clash/mihomo + SSH pivots + C2 in three forms + per-task egress receipt.
-5. **Composable platform**: 24 skills / 13 MCP presets / 92 tools / 5 playbooks / custom
+5. **Composable platform**: 35 skills / 13 MCP presets / 92 tools / 16 playbooks / custom
    tools & agents — all UI-configured, effective on next agent assembly.
 6. **Quality loop**: goal gate + evidence grading + deterministic regression + 20 eval
    scenarios + OTel / command / log audit trails.
@@ -230,6 +222,18 @@ nodes — fully unattended.
 | :---: | :---: |
 | ![Settings](screenshots/en/pojun-settings.png) | ![Sign-in](screenshots/en/pojun-login.png) |
 
+| Chat & collaboration: task Q&A, ad-hoc analysis, multi-session context | Egress status: recording proxy / pool / global / direct forms and leak verdicts |
+| :---: | :---: |
+| ![Chat](screenshots/en/pojun-chat.png) | ![Egress status](screenshots/en/pojun-egress.png) |
+
+| FOFA connection config: relay endpoint, multi-key rotation, one-click connectivity test | System logs: engine/service event stream for audit & troubleshooting |
+| :---: | :---: |
+| ![FOFA config](screenshots/en/pojun-mcp-fofa.png) | ![System logs](screenshots/en/pojun-logs.png) |
+
+| Advanced settings: constraint injection / intent soft budget / peak-valley scheduling / compaction / experiments, on demand | Mobile: chat / tasks / settings usable at 390px |
+| :---: | :---: |
+| ![Advanced settings](screenshots/en/pojun-settings-advanced.png) | ![Mobile](screenshots/en/pojun-mobile-chat.png) |
+
 ---
 
 ## Core capabilities
@@ -270,7 +274,7 @@ nodes — fully unattended.
 | Wireless / hardware / contracts | `wireless-hardware-attack`, `smart-contract-audit`, firmware/hardware methodology | Dedicated findings and evidence attachments |
 | Asset mapping | Asset graph, company scope, FOFA MCP, ScopeSentry sync, coverage matrix | Asset ground truth → planning → coverage gaps → report |
 | Egress infrastructure | Proxy pool, Clash/mihomo subscriptions, SSH pivots, C2 (3 forms), egress receipts | Real egress declaration → recording/evidence → delivery |
-| Extensibility | 24 skills, 13 MCP presets, 92 tools, 5 playbooks, custom command/script/http/shell tools | Per-task assembly → effective next run |
+| Extensibility | 35 skills, 13 MCP presets, 92 tools, 16 playbooks, custom command/script/http/shell tools | Per-task assembly → effective next run |
 | Quality & ops | Goal gate, evidence grading, deterministic regression, eval harness, OTel, command/log audit | Acceptable, retestable, debuggable |
 
 > Most comparable projects cover one or two rows of this table and stop at "tool
@@ -461,6 +465,28 @@ mobile (jadx/apktool/aapt/adb/frida/objection/killwxapkg/wedecode), middleware p
 
 ---
 
+## Agent-owned scope approvals & native DeepSeek search
+
+**scope_auto_approve** (ported from the internal edition): when an agent widens the
+engagement range with `add_task_scope`, three policies control the outcome — **all**
+(default: approved immediately), **covered** (auto-approve only when the candidate is
+covered by approved task/company scope or a registered company asset), **off**
+(manual approval per row, S1 semantics). Runaway protection stays on regardless:
+public suffixes, over-broad CIDRs (≥/16 public) and goal-typo candidates are always
+rejected; public-infrastructure domains are never adopted; `remove_task_scope` can
+only retract **agent-added** rows. Switch tiers anytime in Settings → Security & Management.
+
+`web_search`'s deepseek backend now calls DeepSeek's **native search API**
+(`POST /v1/tools/search`) — billed per successful request (~¥5 / 1000), **zero model
+tokens**, raw query passthrough with full official search syntax, and an independent
+credential with https enforcement on official domains.
+
+> The Chinese README carries the full capability deep dives (20 chapters: engine,
+> gates, dual-graph, evidence chain, context economy, cost governance, scope & egress,
+> intel ops, red team, mini-program, mobile & binary, source/API contracts, multi
+> attack surface, egress infrastructure, extensibility, asset mapping, ops handoff) —
+> [中文完整版](README.md).
+
 ## What's genuinely different
 
 | Dimension | Typical peers | Pojun |
@@ -481,9 +507,9 @@ mobile (jadx/apktool/aapt/adb/frida/objection/killwxapkg/wedecode), middleware p
 | Cost | Single channel | Multi-channel rotation + circuit breaking + role routing + budget gates + cache (93% hit in the field) |
 | Delivery | Markdown | Office-grade Word (cover/TOC/retests/traffic evidence/remediation roadmap) + per-finding docx |
 
-As of v0.4.138, we have not found a second open-source autonomous pentest platform that
-ships the **combination**: goal gate + evidence grading + deterministic regression +
-layered context + scope hard constraints + egress receipts + budget gates + eval harness.
+We have not found a second open-source autonomous pentest platform that ships the
+**combination**: goal gate + evidence grading + deterministic regression + layered
+context + scope hard constraints + egress receipts + budget gates + eval harness.
 
 ---
 

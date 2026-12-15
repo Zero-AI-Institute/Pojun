@@ -11,7 +11,6 @@
 > 破军（ポジュン）— 北斗七星の第七星、決断と変革を司る星。<br/>
 > 防御線の亀裂を見つけ、その亀裂を証明してみせる。
 
-[![Release](https://img.shields.io/github/v/release/chu0119/Pojun?label=バージョン&color=red)](https://github.com/chu0119/Pojun/releases)
 [![CI](https://github.com/chu0119/Pojun/actions/workflows/ci.yml/badge.svg)](https://github.com/chu0119/Pojun/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white)
@@ -44,6 +43,12 @@
 ```bash
 curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
 ```
+
+インストーラーは最初に**インターフェース言語**を尋ねます（中文 / English / Русский /
+日本語 / 한국어 — Enter で既定値）。以降の対話はその言語で進み、インストールされた
+コンソールもその言語で起動します。続いて配置形態（バイナリ / Docker）、アウトバウンド
+プロキシ（空欄 = 直接接続）、ペネトレツールチェーンの導入方式（フル / 最小 / 後回し —
+最小と後回しは「ホスト環境」ページからいつでも追加可能）を確認します。
 
 **macOS 13+（Apple Silicon / Intel、ワンコマンド、sudo 不要）：**
 
@@ -80,19 +85,6 @@ docker compose up -d
 
 ---
 
-## 🆕 最近の注目アップデート
-
-| 更新 | 意味 |
-|---|---|
-| **UI の 5 言語対応** | 中文 / English / Русский / 日本語 / 한국語：インストール時に選択、アップデート後も保持、設定で随時切替 — バッジ・テーブル・フォーム・サーバーメッセージまで含む |
-| **出口サーキットブレーカと自己修復** | 接続失敗が連続するとブレーカが作動、5→15→30→60→120 分のバックオフで自動復旧し、一時停止タスクを自動再開 — ネットワーク断でも案件は死にません |
-| **スケジューリング耐性** | 電価ピーク帯の自動一時停止・再開、クラッシュ後の自動復旧、タイムアウトタスクのその場再起動（グラフ・発見は無傷） |
-| **プランニングの可視化** | planner の各ラウンド・タイムアウト・失敗がタスクページにインライン表示 — ブラックボックス解消 |
-| **通知と保持** | DingTalk / WeCom / Feishu / Telegram / Webhook 配信とリトライ。トラフィック保持ポリシーは fail-closed の保護セット付き |
-
-> 内部版はさらに一代差の能力を追加：**ハニーポット対策の実行サンドボックス、OPSEC ガバナンスハブ、ポストエクスプロイト 4 ドメイン状態機械、サイバー犯罪取り締まりモジュール** — [📌 内部版リリースアナウンス](https://github.com/chu0119/Pojun/issues/133) 参照。
-
----
 
 ## なぜ Pojun か
 
@@ -145,7 +137,7 @@ Pojun の設計目標は「AI にもっとツールを呼ばせること」で�
 3. **マルチ攻撃面**：AI/LLM、クラウド/K8s、Windows AD、15 プロトコルライブラリ（MQTT/AMQP/Kafka…）、
     無線/ハードウェア、スマートコントラクト — Web スキャンだけではありません。
 4. **出口インフラ**：プロキシプール + Clash/mihomo + SSH 踏み台 + C2 の 3 形態 + タスク別出口受領書。
-5. **組み立て可能なプラットフォーム**：24 スキル / 13 MCP プリセット / 92 ツール / 5 プレイブック /
+5. **組み立て可能なプラットフォーム**：35 スキル / 13 MCP プリセット / 92 ツール / 16 プレイブック /
     カスタムツール・エージェント — すべて UI 設定、次のエージェント組立で反映。
 6. **品質ループ**：目標ゲート + エビデンス grading + 決定論的回帰 + 20 評価シナリオ +
     OTel / コマンド / ログ監査。
@@ -220,6 +212,18 @@ Pojun の設計目標は「AI にもっとツールを呼ばせること」で�
 | :---: | :---: |
 | ![システム設定](screenshots/ja/pojun-settings.png) | ![ログイン](screenshots/ja/pojun-login.png) |
 
+| チャット & 協働：タスクへの質問、アドホック分析、複数セッションのコンテキスト参照 | Egress 状態：録画プロキシ / プール / グローバル / 直接の形態とリーク判定 |
+| :---: | :---: |
+| ![チャット](screenshots/ja/pojun-chat.png) | ![Egress 状態](screenshots/ja/pojun-egress.png) |
+
+| FOFA 接続設定：中継エンドポイント、複数キーローテーション、ワンクリック接続テスト | システムログ：エンジン/サービスのイベントストリーム（監査とトラブルシュート） |
+| :---: | :---: |
+| ![FOFA 設定](screenshots/ja/pojun-mcp-fofa.png) | ![システムログ](screenshots/ja/pojun-logs.png) |
+
+| 詳細設定：制約注入 / インテント軟予算 / ピークバレースケジュール / 圧縮 / 実験機能を必要に応じて表示 | モバイル：390px 幅でチャット / タスク / 設定が利用可能 |
+| :---: | :---: |
+| ![詳細設定](screenshots/ja/pojun-settings-advanced.png) | ![モバイル](screenshots/ja/pojun-mobile-chat.png) |
+
 ---
 
 ## コア機能一覧
@@ -260,7 +264,7 @@ Pojun の設計目標は「AI にもっとツールを呼ばせること」で�
 | 無線 / ハードウェア / コントラクト | `wireless-hardware-attack`、`smart-contract-audit`、ファームウェア/ハードウェア手法 | 専門 finding と証跡添付 |
 | アセットマッピング | アセットグラフ、企業 scope、FOFA MCP、ScopeSentry 同期、カバレッジマトリクス | アセットの真値 → 計画 → カバレッジギャップ → レポート |
 | 出口インフラ | プロキシプール、Clash/mihomo 購読、SSH 踏み台、C2（3 形態）、出口受領書 | 実出口の宣言 → 記録・証跡 → 納品 |
-| 拡張性 | 24 スキル、13 MCP プリセット、92 ツール、5 プレイブック、カスタム command/script/http/shell ツール | タスク別に組立て → 次の実行から反映 |
+| 拡張性 | 35 スキル、13 MCP プリセット、92 ツール、16 プレイブック、カスタム command/script/http/shell ツール | タスク別に組立て → 次の実行から反映 |
 | 品質と運用 | 目標ゲート、エビデンス grading、決定論的回帰、評価 harness、OTel、コマンド/ログ監査 | 検収可能・再テスト可能・障害解析可能 |
 
 > 多くの類似プロジェクトはこの表の 1〜2 行しか満たし、「ツール出力」で止まります。
@@ -410,7 +414,7 @@ LAN・公開で直結する場合は `./start.sh -addr 0.0.0.0:8787` — リバ�
 
 ## 内蔵アセット：スキル / MCP / ツール
 
-**スキル** — 24 個の内蔵手法パック（agentskills.io 仕様、intent に応じて自動ルーティング）：
+**スキル** — 35 個の内蔵手法パック（agentskills.io 仕様、intent に応じて自動ルーティング）：
 `vuln-hunting` / `attack-surface-recon` / `web-attack-methods` / `api-security-testing` /
 `api-recon` / `source-code-hunting` / `component-vuln-intel` / `smart-contract-audit` /
 `cloud-attack-methods` / `cloud-k8s-hunting` / `active-directory-attack` / `ai-llm-app-attack` /
@@ -440,6 +444,27 @@ killwxapkg/wedecode）、ミドルウェアプロトコル（MQTT/AMQP/DB クラ
 
 ---
 
+## Agent 自主のスコープ承認（scope_auto_approve）と DeepSeek ネイティブ検索
+
+**scope_auto_approve**（内部版 v0.12.50 から移植）：Agent が `add_task_scope` で
+タスク範囲を広げる際、3 段階のポリシーが適用されます — **all**（既定：即 approved）、
+**covered**（承認済みタスク/企業範囲または登録済み企業資産で覆盖される場合のみ
+自動承認）、**off**（手動承認、S1 セマンティクス）。暴走防止は常に有効：公共
+サフィックス、過広 CIDR（公網 ≥/16）、ゴールのタイプミス疑いは常に拒否、公共
+インフラストラクチャドメインは決して採用しない、`remove_task_scope` は
+**Agent 自身が追加した行**のみ撤回可能。設定 → セキュリティでいつでも切替可能。
+
+`web_search` の deepseek バックエンドは DeepSeek の**ネイティブ検索 API**
+（`POST /v1/tools/search`）を直接呼びます — 成功リクエスト単位の課金
+（約 1000 回 5 元）、**モデルトークン消費ゼロ**、クエリはそのまま渡され公式検索
+構文が全て使用可能、公式ドメインは https 強制の独立資格情報に対応。
+
+> 完全なケイパビリティ詳細（20 章：エンジン、ゲート、双グラフ、エビデンス
+> チェーン、コンテキスト経済、コスト統制、範囲と egress、インテリ運用、レッド
+> チーム、mini プログラム、モバイル & バイナリ、ソース/API 契約、多攻撃面、
+> egress インフラ、拡張性、資産マップ、運用引き継ぎ）は
+> [中国語完全版](README.md) を参照。
+
 ## 本当に違うところ
 
 | 次元 | 典型的な類似製品 | Pojun |
@@ -460,7 +485,7 @@ killwxapkg/wedecode）、ミドルウェアプロトコル（MQTT/AMQP/DB クラ
 | コスト | 単一チャネル | マルチチャネルローテーション + サーキットブレーカ + ロールルーティング + 予算ゲート + キャッシュ（実測 93% ヒット） |
 | 納品 | Markdown | 公文レベル Word（表紙/目次/再テスト/トラフィック証跡/修正ロードマップ）+ 脆弱性別 docx |
 
-v0.4.138 時点で、この**組合せ**（目標ゲート + エビデンス grading + 決定論的回帰 + 層化
+この**組合せ**（目標ゲート + エビデンス grading + 決定論的回帰 + 層化
 コンテキスト + スコープ硬制約 + 出口受領書 + 予算ゲート + 評価 harness）を同一プラットフォームで
 出荷しているオープンソースの自律ペネトレ基盤は、他に見当たりません。
 

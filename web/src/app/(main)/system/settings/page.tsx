@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { CpuIcon, DatabaseIcon, FlaskConicalIcon, GaugeIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon, TimerResetIcon, WalletIcon } from "lucide-react";
+import { CpuIcon, DatabaseIcon, FlaskConicalIcon, GaugeIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon, ShieldCheckIcon, TimerResetIcon, WalletIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
@@ -27,8 +27,23 @@ import { TLSCard } from "./_components/tls-card";
 import { PeakValleyCard } from "./_components/peak-valley-card";
 import { ResourceCard } from "./_components/resource-card";
 
+const SETTING_SECTIONS = [
+  { id: "version", title: "settings.section.version" },
+  { id: "uilang", title: "settings.section.uilang" },
+  { id: "network", title: "settings.section.network" },
+  { id: "security", title: "settings.section.security" },
+  { id: "runtime", title: "settings.section.runtime" },
+  { id: "model", title: "settings.section.model" },
+  { id: "prefs", title: "settings.section.prefs" },
+  { id: "maintenance", title: "settings.section.maintenance" },
+];
+
 export default function SystemSettingsPage() {
   const { t, tf } = useT();
+  // A2 分区化：默认只显示日常设置项；开关打开后追加高级卡（约束注入/预算/压缩/实验等）。
+  const [showAdvanced, setShowAdvanced] = React.useState(false);
+  // scope_auto_approve（Agent 自主审批）：off/covered/all，默认 all（与内部版一致）。
+  const [scopeAutoApprove, setScopeAutoApprove] = React.useState("all");
   const [trafficCapture, setTrafficCapture] = React.useState(false);
   const [trafficMode, setTrafficMode] = React.useState<"off" | "evidence" | "full">("off");
   const [retentionCfg, setRetentionCfg] = React.useState({
@@ -41,6 +56,10 @@ export default function SystemSettingsPage() {
   const [agentTrafficBinding, setAgentTrafficBinding] = React.useState(false);
   const [webSearch, setWebSearch] = React.useState(false);
   const [backend, setBackend] = React.useState("ddgs");
+  // DeepSeek 独立搜索凭据（v0.12.47 下放）：base_url 明文回显，key 只回显是否已设。
+  const [dsBaseUrl, setDsBaseUrl] = React.useState("");
+  const [dsKeyInput, setDsKeyInput] = React.useState("");
+  const [dsKeySet, setDsKeySet] = React.useState(false);
   const [braveKeySet, setBraveKeySet] = React.useState(false);
   const [braveKeyInput, setBraveKeyInput] = React.useState("");
   const [tavilyKeySet, setTavilyKeySet] = React.useState(false);
@@ -113,6 +132,9 @@ export default function SystemSettingsPage() {
     setBackend(s.web_search_backend || "ddgs");
     setBraveKeySet(!!s.brave_key_set);
     setTavilyKeySet(!!s.tavily_key_set);
+    setDsBaseUrl(s.web_search_base_url ?? "");
+    setScopeAutoApprove(s.scope_auto_approve || "all");
+    setDsKeySet(!!s.web_search_api_key_set);
     setProxyInput(s.web_search_proxy ?? "");
     setGlobalProxyInput(s.global_proxy ?? "");
     setSavedGlobalProxy(s.global_proxy ?? "");
@@ -459,6 +481,65 @@ export default function SystemSettingsPage() {
       .finally(() => setSaving(false));
   };
 
+  const saveScopeAutoApprove = (v: string) => {
+    const prev = scopeAutoApprove;
+    setScopeAutoApprove(v);
+    api
+      .setSettings({ scope_auto_approve: v })
+      .then((s) => {
+        apply(s);
+        toast.success(
+          v === "all"
+            ? "Agent 范围申请将全部自动批准（危险范围校验仍生效）"
+            : v === "covered"
+              ? "命中已批准归属的范围才自动批准"
+              : "已切换为人工审批：Agent 申请落 pending，任务页逐条批准",
+        );
+      })
+      .catch((e) => {
+        setScopeAutoApprove(prev);
+        toast.error(`保存失败：${(e as Error).message}`);
+      });
+  };
+
+  // DeepSeek 独立搜索凭据（原生 /v1/tools/search 接口）：与 brave/tavily 同款
+  // 「留空不变，填了覆盖」。base_url 做与后端一致的归一预览后再保存。
+  const saveDsCreds = () => {
+    const patch: Partial<Settings> = { web_search_base_url: dsBaseUrl.trim() };
+    if (dsKeyInput.trim() !== "") patch.web_search_api_key = dsKeyInput.trim();
+    setSaving(true);
+    api
+      .setSettings(patch)
+      .then((s) => {
+        apply(s);
+        setDsKeyInput("");
+        toast.success("已保存 DeepSeek 搜索凭据");
+      })
+      .catch((e) => {
+        toast.error(`保存失败：${(e as Error).message}`);
+        api
+          .settings()
+          .then(apply)
+          .catch(() => undefined);
+      })
+      .finally(() => setSaving(false));
+  };
+
+  // 与后端 parseDeepSeekBase 同一规则：裸域名补 https；根地址 / /v1 / 完整端点 / 旧
+  // anthropic 地址都归一成最终请求端点展示。
+  const dsEndpointPreview = (() => {
+    let b = dsBaseUrl.trim();
+    if (b === "") return "https://api.deepseek.com/v1/tools/search";
+    if (!b.includes("://")) b = "https://" + b;
+    b = b.replace(/\/+$/, "");
+    if (/\/chat\/completions$|\/messages$/.test(b)) {
+      return b.replace(/\/chat\/completions$|\/messages$/, "/tools/search");
+    }
+    if (/\/v\d+$/.test(b)) return b + "/tools/search";
+    if (/\/v\d+\/tools\/search$/.test(b)) return b;
+    return b + "/v1/tools/search";
+  })();
+
   const saveBraveKey = () => {
     setSavingKey(true);
     api
@@ -538,6 +619,8 @@ export default function SystemSettingsPage() {
         web_search_proxy: proxyInput.trim(),
         brave_search_api_key: braveKeyInput,
         tavily_search_api_key: tavilyKeyInput,
+        web_search_base_url: dsBaseUrl.trim(),
+        web_search_api_key: dsKeyInput.trim(),
       })
       .then((r) => {
         if (r.ok) toast.success(`搜索测试成功 · ${r.backend} 返回 ${r.count} 条结果`);
@@ -573,33 +656,40 @@ export default function SystemSettingsPage() {
 
       {/* 两列网格 + 分区标题（参考内部版）：卡片按语义分组、同行等高；
           分区标题本身是 col-span-2 的网格项，因此总在新区块行首。 */}
-      <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card]]:h-full [&_[data-slot=card-content]]:flex-1">
-        <div className="order-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">{t("settings.section.version")}</div>
+        {/* A2 分区化：吸顶工具行（高级设置开关 + 分区锚点导航）；分区语义对齐内部版，卡片全量保留。 */}
+        <div className="sticky top-(--statusbar-h) z-20 -mx-2 flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-background/95 px-2 py-2 backdrop-blur">
+          <div className="flex items-center gap-2">
+            <Switch id="show-advanced" checked={showAdvanced} onCheckedChange={setShowAdvanced} />
+            <Label htmlFor="show-advanced" className="font-normal text-muted-foreground text-sm">{t("settings.showAdvanced")}</Label>
+          </div>
+          <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+            {SETTING_SECTIONS.map((sec) => (
+              <a key={sec.id} href={`#${sec.id}`} className="whitespace-nowrap rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
+                {t(sec.title)}
+              </a>
+            ))}
+          </nav>
+        </div>
+        <div className="space-y-10">
+          <section id="version" className="scroll-mt-24 space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.section.version")}</h2>
+            <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card]]:h-full [&_[data-slot=card-content]]:flex-1">
         <div className="order-2 lg:col-span-2 [&_[data-slot=card]]:h-full">
           <UpdateCard />
         </div>
-        <div className="order-12 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">{t("settings.section.security")}</div>
+            </div>
+          </section>
+          <section id="uilang" className="scroll-mt-24 space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.section.uilang")}</h2>
+            <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card]]:h-full [&_[data-slot=card-content]]:flex-1">
         <div className="order-13 lg:col-span-2 [&_[data-slot=card]]:h-full">
           <LanguageCard />
         </div>
-        <div className="order-13b lg:col-span-2 [&_[data-slot=card]]:h-full">
-          <MFACard />
-        </div>
-        <div className="order-14 lg:col-span-2 [&_[data-slot=card]]:h-full">
-          <HostAllowlistCard />
-        </div>
-        <div className="order-15 lg:col-span-2 [&_[data-slot=card]]:h-full">
-          <PathPrefixCard />
-        </div>
-        <div className="order-22 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">{t("settings.section.network")}</div>
-        <div className="order-20 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">{t("settings.section.runtime")}</div>
-        <div className="order-21 lg:col-span-1 [&_[data-slot=card]]:h-full">
-          <PeakValleyCard />
-        </div>
-        <div className="order-30 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">{t("settings.section.model")}</div>
-        <div className="order-40 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">{t("settings.section.prefs")}</div>
-        <div className="order-50 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">{t("settings.section.maintenance")}</div>
-
+            </div>
+          </section>
+          <section id="network" className="scroll-mt-24 space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.section.network")}</h2>
+            <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card]]:h-full [&_[data-slot=card-content]]:flex-1">
         <Card className="order-13">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -636,7 +726,80 @@ export default function SystemSettingsPage() {
             </Select>
           </CardContent>
         </Card>
-
+        <Card className="order-14">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <RadioTowerIcon className="size-4" />
+              Agent 自动绑定流量
+            </CardTitle>
+            <CardDescription id="agent-traffic-binding-description">
+              默认关闭。开启后，漏洞入库时触发的报告 Agent 会核对已有 HTTP 请求/响应，关联对应流量后再编写报告。
+              <b>查阅数据包及额外的工具调用会增加 Token 消耗。</b>
+              <br />
+              TCP、未抓包或没有匹配流量时仍可正常上报。此开关不影响流量捕获、人工绑定及已保存证据的查看。 对下一轮 Agent
+              生效；关闭后会立即拒绝新的自动绑定。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center justify-between gap-4">
+            <Label htmlFor="agent-traffic-binding" className="font-normal text-muted-foreground text-sm">
+              {agentTrafficBinding ? "已开启 · 会增加 Token 消耗" : "已关闭 · 可继续人工绑定"}
+            </Label>
+            <Switch
+              id="agent-traffic-binding"
+              aria-describedby="agent-traffic-binding-description"
+              checked={agentTrafficBinding}
+              disabled={!loaded || saving}
+              onCheckedChange={toggleAgentTrafficBinding}
+            />
+          </CardContent>
+        </Card>
+        <Card className="order-15">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <RadioTowerIcon className="size-4" />
+              全局代理
+            </CardTitle>
+            <CardDescription>
+              所有 Agent 的<b>目标流量</b>经此代理出网（隐藏源 IP / 走跳板）。支持 <b>http / https / socks5</b>，可带{" "}
+              <code>user:pass</code> 认证。留空=直连。
+              <br />
+              开启<b>流量捕获</b>时，它作为记录代理的<b>上游</b>（流量仍全量落库，再经此代理出网）；关闭捕获时，直接注入
+              Agent 的 bash / WebFetch 出网。与网络搜索代理、LLM 代理相互独立。
+              检查和下载程序更新优先使用宿主环境中的「装机代理」，未配置时才使用全局代理。
+              <br />
+              <b>提示</b>：socks5 在<b>关闭捕获</b>时依赖各命令行工具对 <code>ALL_PROXY</code> 的支持（curl
+              可用，部分工具可能忽略）； 若主要用 socks5，建议开启流量捕获——此路径由 MITM
+              亲自拨号，工具无感知、稳定生效。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <Label htmlFor="global-proxy" className="font-normal text-muted-foreground text-sm">
+              代理地址
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="global-proxy"
+                autoComplete="off"
+                placeholder="socks5://user:pass@host:1080 或 http://host:port（留空=直连）"
+                value={globalProxyInput}
+                disabled={!loaded || savingGlobalProxy}
+                onChange={(e) => setGlobalProxyInput(e.target.value)}
+              />
+              <Button type="button" onClick={saveGlobalProxy} disabled={!loaded || savingGlobalProxy}>
+                保存
+              </Button>
+            </div>
+            <p className="text-muted-foreground text-xs">
+              {savedGlobalProxy.trim() ? "已配置 · 所有目标流量经此代理出网" : "未配置 · 目标流量直连出网"}
+              {globalProxyInput.trim() !== savedGlobalProxy.trim() && (
+                <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-600 dark:text-amber-400">
+                  有未保存的更改 · 保存后生效
+                </span>
+              )}
+            </p>
+          </CardContent>
+        </Card>
+{showAdvanced && (
         <Card className="order-16">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -706,123 +869,258 @@ export default function SystemSettingsPage() {
             </div>
           </CardContent>
         </Card>
-
-        <Card className="order-14">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <RadioTowerIcon className="size-4" />
-              Agent 自动绑定流量
-            </CardTitle>
-            <CardDescription id="agent-traffic-binding-description">
-              默认关闭。开启后，漏洞入库时触发的报告 Agent 会核对已有 HTTP 请求/响应，关联对应流量后再编写报告。
-              <b>查阅数据包及额外的工具调用会增加 Token 消耗。</b>
-              <br />
-              TCP、未抓包或没有匹配流量时仍可正常上报。此开关不影响流量捕获、人工绑定及已保存证据的查看。 对下一轮 Agent
-              生效；关闭后会立即拒绝新的自动绑定。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex items-center justify-between gap-4">
-            <Label htmlFor="agent-traffic-binding" className="font-normal text-muted-foreground text-sm">
-              {agentTrafficBinding ? "已开启 · 会增加 Token 消耗" : "已关闭 · 可继续人工绑定"}
-            </Label>
-            <Switch
-              id="agent-traffic-binding"
-              aria-describedby="agent-traffic-binding-description"
-              checked={agentTrafficBinding}
-              disabled={!loaded || saving}
-              onCheckedChange={toggleAgentTrafficBinding}
-            />
-          </CardContent>
-        </Card>
-
-        <Card className="order-15">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <RadioTowerIcon className="size-4" />
-              全局代理
-            </CardTitle>
-            <CardDescription>
-              所有 Agent 的<b>目标流量</b>经此代理出网（隐藏源 IP / 走跳板）。支持 <b>http / https / socks5</b>，可带{" "}
-              <code>user:pass</code> 认证。留空=直连。
-              <br />
-              开启<b>流量捕获</b>时，它作为记录代理的<b>上游</b>（流量仍全量落库，再经此代理出网）；关闭捕获时，直接注入
-              Agent 的 bash / WebFetch 出网。与网络搜索代理、LLM 代理相互独立。
-              检查和下载程序更新优先使用宿主环境中的「装机代理」，未配置时才使用全局代理。
-              <br />
-              <b>提示</b>：socks5 在<b>关闭捕获</b>时依赖各命令行工具对 <code>ALL_PROXY</code> 的支持（curl
-              可用，部分工具可能忽略）； 若主要用 socks5，建议开启流量捕获——此路径由 MITM
-              亲自拨号，工具无感知、稳定生效。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            <Label htmlFor="global-proxy" className="font-normal text-muted-foreground text-sm">
-              代理地址
-            </Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="global-proxy"
-                autoComplete="off"
-                placeholder="socks5://user:pass@host:1080 或 http://host:port（留空=直连）"
-                value={globalProxyInput}
-                disabled={!loaded || savingGlobalProxy}
-                onChange={(e) => setGlobalProxyInput(e.target.value)}
-              />
-              <Button type="button" onClick={saveGlobalProxy} disabled={!loaded || savingGlobalProxy}>
-                保存
-              </Button>
-            </div>
-            <p className="text-muted-foreground text-xs">
-              {savedGlobalProxy.trim() ? "已配置 · 所有目标流量经此代理出网" : "未配置 · 目标流量直连出网"}
-              {globalProxyInput.trim() !== savedGlobalProxy.trim() && (
-                <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-600 dark:text-amber-400">
-                  有未保存的更改 · 保存后生效
-                </span>
-              )}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="order-15">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <DatabaseIcon className="size-4" />
-              证据附件限额
-            </CardTitle>
-            <CardDescription>
-              每个任务的证据附件件数与总量上限（#45/#50）。留空/0 = 恢复默认（300 件 / 500MB）。长任务触顶后
-              <code>save_evidence</code> 会失败，可在任务页删除旧附件释放配额，或在这里调高。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              <Input
-                className="w-40"
-                inputMode="numeric"
-                placeholder="件数（默认 300）"
-                value={artMaxCount}
-                disabled={!loaded || savingArtifactQuota}
-                onChange={(e) => setArtMaxCount(e.target.value.replace(/[^0-9]/g, ""))}
-              />
-              <Input
-                className="w-44"
-                inputMode="numeric"
-                placeholder="总量 MB（默认 500）"
-                value={artMaxBytes}
-                disabled={!loaded || savingArtifactQuota}
-                onChange={(e) => setArtMaxBytes(e.target.value.replace(/[^0-9]/g, ""))}
-              />
-              <Button type="button" onClick={saveArtifactQuota} disabled={!loaded || savingArtifactQuota}>
-                保存
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* HTTPS 与证书：与「网络与流量」同区，跨两列；order-17 紧跟 order-16 的留存卡片。 */}
+        )}
+        {/* HTTPS 与证书：与「网络与流量」同区，跨两列。 */}
         <div className="order-17 lg:col-span-2">
           <TLSCard />
         </div>
-
+            </div>
+          </section>
+          <section id="security" className="scroll-mt-24 space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.section.security")}</h2>
+            <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card]]:h-full [&_[data-slot=card-content]]:flex-1">
+        <div className="order-13b lg:col-span-2 [&_[data-slot=card]]:h-full">
+          <MFACard />
+        </div>
+        <div className="order-14 lg:col-span-2 [&_[data-slot=card]]:h-full">
+          <HostAllowlistCard />
+        </div>
+        <div className="order-15 lg:col-span-2 [&_[data-slot=card]]:h-full">
+          <PathPrefixCard />
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ShieldCheckIcon className="size-4" />
+                Agent 范围申请自动审批
+              </CardTitle>
+              <CardDescription>
+                Agent 用 add_task_scope 申请扩大授权范围时的批准口径。危险范围校验始终生效：
+                公共后缀、过宽网段（0.0.0.0/0 等）、疑似任务目标拼写变体的申请一律拒绝；
+                Agent 可用 remove_task_scope 撤回<b>自己添加</b>的范围，运营者/导入/系统自动行受保护。
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              <div className="flex flex-col gap-2">
+                {[
+                  ["all", "Agent 自主审批（全部自动批准，默认）", "申请即 approved；适合 SRC/众测等 Agent 自主推进场景"],
+                  ["covered", "命中已批准归属才自动批准", "候选已被任务/企业已批准范围覆盖、或企业资产已登记时才批准，其余落 pending"],
+                  ["off", "人工审批（逐条批准）", "Agent 申请落 pending，任务页「测试范围」卡逐条批准/拒绝；批准前不放行连接"],
+                ].map(([v, label, desc]) => (
+                  <label key={v} className="flex cursor-pointer items-start gap-3 rounded-md border border-border/60 p-3 text-sm" data-checked={scopeAutoApprove === v}>
+                    <input
+                      type="radio"
+                      name="scope-auto-approve"
+                      className="mt-0.5"
+                      checked={scopeAutoApprove === v}
+                      disabled={!loaded || saving}
+                      onChange={() => saveScopeAutoApprove(v)}
+                    />
+                    <span>
+                      <span className="font-medium">{label}</span>
+                      <span className="block text-muted-foreground text-xs">{desc}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-muted-foreground text-xs">
+                当前口径：{scopeAutoApprove === "all" ? "Agent 自主审批" : scopeAutoApprove === "covered" ? "命中归属才批准" : "人工审批"}。
+                策略调宽后会自动把存量 pending 按新口径收口一次。
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+            </div>
+          </section>
+          <section id="runtime" className="scroll-mt-24 space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.section.runtime")}</h2>
+            <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card]]:h-full [&_[data-slot=card-content]]:flex-1">
+        <Card className="order-22">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <CpuIcon className="size-4" />
+              工作并发 · Work Agent 数
+            </CardTitle>
+            <CardDescription>
+              每个任务并发运行的工作 agent 数量（默认 3）。数值越大并发探测越多、消耗也越高。修改后
+              <b>对之后启动的任务生效</b>，正在运行的任务不受影响。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <Input
+                type="number"
+                min={1}
+                className="w-32 font-mono text-sm"
+                placeholder="3"
+                value={workers}
+                disabled={!loaded || savingWorkers}
+                onChange={(e) => setWorkers(e.target.value)}
+              />
+              <Button onClick={saveWorkers} disabled={!loaded || savingWorkers}>
+                保存
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="order-23">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <TimerResetIcon className="size-4" />
+              任务自动收尾
+            </CardTitle>
+            <CardDescription>
+              跑到该结束就结束：<b>连续 N 轮无新增</b>（facts/findings/已测资产都无增长，且没有在跑意图）、
+              <b>覆盖率达标</b>（可关闭）、或达到<b>最大规划轮数</b>时自动收尾。planner 判定目标达成
+              （goal_met）且无在跑意图也会直接结束。收尾统一落 <code>done</code>，原因写入活动流；
+              暂停/排队中的任务不判定。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-4 rounded-lg border px-3 py-2">
+              <div className="flex flex-col">
+                <span className="text-sm font-medium">启用自动收尾</span>
+                <span className="text-muted-foreground text-xs">关闭后只能靠任务超时或目标闭环结束</span>
+              </div>
+              <Switch
+                checked={autoFinishEnabled}
+                disabled={!loaded || savingAutoFinish}
+                onCheckedChange={setAutoFinishEnabled}
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-sm">
+                <span>连续无新增轮数（2–20）</span>
+                <Input
+                  type="number"
+                  min={2}
+                  max={20}
+                  className="w-full font-mono text-sm sm:w-40"
+                  value={autoFinishIdle}
+                  disabled={!loaded || savingAutoFinish}
+                  onChange={(e) => setAutoFinishIdle(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>最少规划轮数（1–50）</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={50}
+                  className="w-full font-mono text-sm sm:w-40"
+                  value={autoFinishMin}
+                  disabled={!loaded || savingAutoFinish}
+                  onChange={(e) => setAutoFinishMin(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>覆盖率阈值 %（0 = 关闭）</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  className="w-full font-mono text-sm sm:w-40"
+                  value={autoFinishCoverage}
+                  disabled={!loaded || savingAutoFinish}
+                  onChange={(e) => setAutoFinishCoverage(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>最大规划轮数（0 = 不限）</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={500}
+                  className="w-full font-mono text-sm sm:w-40"
+                  value={autoFinishMax}
+                  disabled={!loaded || savingAutoFinish}
+                  onChange={(e) => setAutoFinishMax(e.target.value)}
+                />
+              </label>
+            </div>
+            <div>
+              <Button onClick={saveAutoFinish} disabled={!loaded || savingAutoFinish}>
+                {savingAutoFinish ? "保存中…" : "保存"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="order-25">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <WalletIcon className="size-4" />
+              任务级预算（token / USD / 墙钟）
+            </CardTitle>
+            <CardDescription>
+              与意图级预算互补：本预算覆盖整个任务（planner 轮、压缩、报告等所有模型调用）。
+              达到预警阈值时注入一次收敛提醒；达到 100% 直接收尾（不再跑终局规划轮），
+              终态记「未完成」而非 done。三项均为 <b>0 = 不限</b>；修改后每一轮规划前检查。
+              USD 按内置参考价估算，部分模型无定价时按 0 计（仅作为下限）。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1 text-sm">
+                <span>任务 token 上限（0=不限）</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={100000}
+                  className="w-full font-mono text-sm sm:w-52"
+                  value={taskBudgetTokens}
+                  disabled={!loaded || savingTaskBudget}
+                  onChange={(e) => setTaskBudgetTokens(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>任务 USD 上限（0=不限）</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  className="w-full font-mono text-sm sm:w-40"
+                  value={taskBudgetUSD}
+                  disabled={!loaded || savingTaskBudget}
+                  onChange={(e) => setTaskBudgetUSD(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>任务墙钟上限（分钟，0=不限）</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={10080}
+                  className="w-full font-mono text-sm sm:w-48"
+                  value={taskBudgetMinutes}
+                  disabled={!loaded || savingTaskBudget}
+                  onChange={(e) => setTaskBudgetMinutes(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>预警阈值（%，50–95）</span>
+                <Input
+                  type="number"
+                  min={50}
+                  max={95}
+                  className="w-full font-mono text-sm sm:w-32"
+                  value={taskBudgetWarnPct}
+                  disabled={!loaded || savingTaskBudget}
+                  onChange={(e) => setTaskBudgetWarnPct(e.target.value)}
+                />
+              </label>
+            </div>
+            <div>
+              <Button onClick={saveTaskBudget} disabled={!loaded || savingTaskBudget}>
+                {savingTaskBudget ? "保存中…" : "保存"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+{showAdvanced && (
+        <div className="order-21 lg:col-span-1 [&_[data-slot=card]]:h-full">
+          <PeakValleyCard />
+        </div>
+        )}
+{showAdvanced && (
         <Card className="order-21">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -862,7 +1160,184 @@ export default function SystemSettingsPage() {
             </div>
           </CardContent>
         </Card>
-
+        )}
+{showAdvanced && (
+        <Card className="order-24">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <GaugeIcon className="size-4" />
+              意图级软预算与重复调用拦截
+            </CardTitle>
+            <CardDescription>
+              单条意图累计 token 到预算后，系统向运行中的 worker 注入一条<b>收尾提醒</b>：
+              停止扩大探索、把已有结论写回后结束（软提醒，不杀进程；任务超时与自动收尾仍是最终兜底）。
+              默认 300 万——任务 5 实测单意图均值 ≈300 万，超出的意图通常是空转。
+              <br />
+              重复调用拦截随此开关联动：同一工具+完全相同入参连续 3 次会被拦下并回喂纠正提示
+              （同一串最多拦 2 次，之后放行兜底，不会卡死）。修改后<b>对之后启动的意图生效</b>。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-4 rounded-lg border px-3 py-2">
+              <div className="flex flex-col">
+                <span className="text-sm font-medium">启用意图预算提醒</span>
+                <span className="text-muted-foreground text-xs">关闭后不注入提醒，也不做重复调用拦截</span>
+              </div>
+              <Switch
+                checked={intentBudgetEnabled}
+                disabled={!loaded || savingIntentBudget}
+                onCheckedChange={setIntentBudgetEnabled}
+              />
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1 text-sm">
+                <span>单意图 token 预算（500000–20000000）</span>
+                <Input
+                  type="number"
+                  min={500000}
+                  max={20000000}
+                  step={100000}
+                  className="w-full font-mono text-sm sm:w-48"
+                  value={intentBudgetTokens}
+                  disabled={!loaded || savingIntentBudget}
+                  onChange={(e) => setIntentBudgetTokens(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>墙钟预算（分钟，0=关）</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={240}
+                  className="w-full font-mono text-sm sm:w-32"
+                  value={intentBudgetMinutes}
+                  disabled={!loaded || savingIntentBudget}
+                  onChange={(e) => setIntentBudgetMinutes(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span>超预算模式</span>
+                <Select value={intentBudgetMode} onValueChange={setIntentBudgetMode}>
+                  <SelectTrigger className="w-40">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="soft">soft（提醒一次）</SelectItem>
+                    <SelectItem value="hard">hard（强制收尾）</SelectItem>
+                  </SelectContent>
+                </Select>
+              </label>
+            </div>
+            <div>
+              <Button onClick={saveIntentBudget} disabled={!loaded || savingIntentBudget}>
+                {savingIntentBudget ? "保存中…" : "保存"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+        )}
+        <ResourceCard className="order-26 lg:col-span-2" />
+            </div>
+          </section>
+          <section id="model" className="scroll-mt-24 space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.section.model")}</h2>
+            <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card]]:h-full [&_[data-slot=card-content]]:flex-1">
+{showAdvanced && (
+        <Card className="order-32">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <CpuIcon className="size-4" />
+              上下文压缩参数
+            </CardTitle>
+            <CardDescription>
+              冷节点压缩（把已完成的探索结论压成摘要）是<b>后台</b>跑的，不阻塞 agent 干活，
+              等久一点只影响摘要晚点落地。
+              <br />
+              <b>输出预算</b>是「思考 + 正文」共用的额度：思考型模型（强制 adaptive thinking
+              的那些）的思考长度随这个额度线性膨胀，额度给小了它会一直想、正文一个字都吐不出来
+              —— 实测 1500 / 2048 / 4096 / 8192 全部得到空正文。默认 65536。
+              <br />
+              <b>单块节点数上限</b>决定一次请求里塞多少个节点：实测 9 个节点 3 块里仍有 1 块失败，
+              6 个节点能稳定收尾。所以超大连通块必须切分。默认 6。
+              <br />
+              两项填 0 即使用默认值。修改后<b>对之后启动的任务生效</b>。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Label htmlFor="compaction-tokens" className="w-40 shrink-0 text-sm">
+                输出预算 (token)
+              </Label>
+              <Input
+                id="compaction-tokens"
+                type="number"
+                min={0}
+                step={1024}
+                className="w-full font-mono text-sm sm:w-40"
+                placeholder="0 = 默认 65536"
+                value={compactionTokens}
+                disabled={!loaded || savingCompaction}
+                onChange={(e) => setCompactionTokens(e.target.value)}
+              />
+              <Label htmlFor="compaction-timeout" className="w-40 shrink-0 text-sm">
+                单次超时 (秒)
+              </Label>
+              <Input
+                id="compaction-timeout"
+                type="number"
+                min={0}
+                step={60}
+                className="w-full font-mono text-sm sm:w-40"
+                placeholder="0 = 默认 1200"
+                value={compactionTimeout}
+                disabled={!loaded || savingCompaction}
+                onChange={(e) => setCompactionTimeout(e.target.value)}
+              />
+              <Label htmlFor="compaction-members" className="w-40 shrink-0 text-sm">
+                单块节点数上限
+              </Label>
+              <Input
+                id="compaction-members"
+                type="number"
+                min={0}
+                className="w-full font-mono text-sm sm:w-40"
+                placeholder="0 = 默认 6"
+                value={compactionMembers}
+                disabled={!loaded || savingCompaction}
+                onChange={(e) => setCompactionMembers(e.target.value)}
+              />
+              <Button onClick={saveCompaction} disabled={!loaded || savingCompaction}>
+                保存
+              </Button>
+            </div>
+            {/* B10:压缩器模型。规划器跑贵模型时，把机械的冷节点压缩钉在便宜模型上省钱;
+                一次一发的设计让压缩对速度远比对话敏感，低价高速模型反而是更搭的选型。 */}
+            <div className="flex flex-wrap items-center gap-2">
+              <Label htmlFor="compactor-profile" className="w-40 text-sm">
+                压缩器模型
+              </Label>
+              <Select value={compactorProfile} onValueChange={saveCompactorProfile}>
+                <SelectTrigger id="compactor-profile" className="w-72">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="0">跟随规划器（默认）</SelectItem>
+                  {llmProfileOpts.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <span className="text-muted-foreground text-xs">
+                冷节点压缩是后台的一次性调用，适合钉在低价模型上省钱。钉住的配置被删/无 Key
+                时自动落回跟随规划器；额度耗尽按绑定语义直接失败（换配置或改回「跟随规划器」）。
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+        )}
+{showAdvanced && (
         <Card className="order-31">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -890,7 +1365,12 @@ export default function SystemSettingsPage() {
             />
           </CardContent>
         </Card>
-
+        )}
+            </div>
+          </section>
+          <section id="prefs" className="scroll-mt-24 space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.section.prefs")}</h2>
+            <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card]]:h-full [&_[data-slot=card-content]]:flex-1">
         <Card className="order-41">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -948,21 +1428,53 @@ export default function SystemSettingsPage() {
             )}
 
             {webSearch && backend === "deepseek" && (
-              <div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/30 p-3">
-                <p className="font-medium text-sm">DeepSeek 官方联网搜索</p>
+              <div className="flex flex-col gap-3 rounded-md border border-border/60 bg-muted/30 p-3">
                 <p className="text-muted-foreground text-xs leading-relaxed">
-                  该来源直接复用<b>当前激活的 LLM 配置</b>。因此它
-                  <b>仅支持 DeepSeek 官方模型</b>，且该配置<b>必须使用 anthropic 协议</b>
-                  ——DeepSeek 的 OpenAI 协议端点不支持服务端搜索。切换 LLM 配置后此来源可能失效。
+                  走 <b>DeepSeek 原生搜索接口</b>（<code>POST /v1/tools/search</code>）：按成功请求计费
+                  （每 1000 次 5 元），<b>不消耗模型调用</b>；query 原样下发，<code>site:</code>/
+                  <code>lang:</code>/<code>after:</code> 等官方搜索语法全部可用；摘要为节选，正文仍由 WebFetch 抓取。
+                  优先使用下面独立保存的凭据，未配置 Key 时回退<b>激活的 LLM 配置</b>（仅限官方 https 端点）。
+                  官方域名强制 https；第三方中转/内网网关允许 http（自行确认安全）。
                 </p>
-                <p className="text-muted-foreground text-xs leading-relaxed">
-                  与其它来源不同，搜索由 <b>DeepSeek 服务端执行</b>：每次搜索会额外消耗一次模型调用（产生 Token
-                  费用），搜索请求<b>不经过上面的出口代理</b>，也<b>不计入流量留痕</b>；返回结果<b>只有标题和链接</b>
-                  （无摘要），需要正文时由 WebFetch 抓取。
-                </p>
-                <p className="text-muted-foreground text-xs leading-relaxed">
-                  是否满足上述条件由你自行确认，系统不做拦截；可用下方「测试搜索」按钮实际跑一次来验证。
-                </p>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="ds-base-url" className="font-normal text-muted-foreground text-sm">
+                    Base URL（留空 = https://api.deepseek.com；根地址 / /v1 / 完整端点均可）
+                  </Label>
+                  <Input
+                    id="ds-base-url"
+                    autoComplete="off"
+                    placeholder="https://api.deepseek.com"
+                    value={dsBaseUrl}
+                    disabled={!loaded || saving}
+                    onChange={(e) => setDsBaseUrl(e.target.value)}
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    实际请求：<code className="font-mono">{dsEndpointPreview}</code>
+                  </p>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="ds-api-key" className="font-normal text-muted-foreground text-sm">
+                    Search API Key
+                    {dsKeySet && <span className="ml-2 text-success text-xs">已配置</span>}
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="ds-api-key"
+                      type="password"
+                      autoComplete="off"
+                      placeholder={dsKeySet ? "已配置（留空则不变）" : "输入 DeepSeek Search API Key"}
+                      value={dsKeyInput}
+                      disabled={!loaded || saving}
+                      onChange={(e) => setDsKeyInput(e.target.value)}
+                    />
+                    <Button type="button" onClick={saveDsCreds} disabled={!loaded || saving}>
+                      保存
+                    </Button>
+                  </div>
+                  <p className="text-muted-foreground text-xs">
+                    未配置 Key 且激活的 LLM 配置不是 DeepSeek 官方 https 端点时，web_search 工具不会注入。
+                  </p>
+                </div>
               </div>
             )}
 
@@ -1076,391 +1588,6 @@ export default function SystemSettingsPage() {
             )}
           </CardContent>
         </Card>
-
-        <Card className="order-42">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <RadioTowerIcon className="size-4" />
-              自定义脚本 · Python 解释器
-            </CardTitle>
-            <CardDescription>
-              自定义 <b>script</b> 类型工具用它跑 Python。开机会自动检测（python3 优先）；此处可手填 venv /
-              特定版本的绝对路径，留空则运行时自动检测。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <Input
-                className="font-mono text-sm"
-                placeholder="/usr/bin/python3（留空=自动检测）"
-                value={pyInterp}
-                disabled={!loaded || saving}
-                onChange={(e) => setPyInterp(e.target.value)}
-              />
-              <Button variant="outline" onClick={detectPython} disabled={!loaded || saving}>
-                重新检测
-              </Button>
-              <Button onClick={savePython} disabled={!loaded || saving}>
-                保存
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="order-22">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <CpuIcon className="size-4" />
-              工作并发 · Work Agent 数
-            </CardTitle>
-            <CardDescription>
-              每个任务并发运行的工作 agent 数量（默认 3）。数值越大并发探测越多、消耗也越高。修改后
-              <b>对之后启动的任务生效</b>，正在运行的任务不受影响。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <Input
-                type="number"
-                min={1}
-                className="w-32 font-mono text-sm"
-                placeholder="3"
-                value={workers}
-                disabled={!loaded || savingWorkers}
-                onChange={(e) => setWorkers(e.target.value)}
-              />
-              <Button onClick={saveWorkers} disabled={!loaded || savingWorkers}>
-                保存
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <ResourceCard className="order-26 lg:col-span-2" />
-
-        <Card className="order-23">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <TimerResetIcon className="size-4" />
-              任务自动收尾
-            </CardTitle>
-            <CardDescription>
-              跑到该结束就结束：<b>连续 N 轮无新增</b>（facts/findings/已测资产都无增长，且没有在跑意图）、
-              <b>覆盖率达标</b>（可关闭）、或达到<b>最大规划轮数</b>时自动收尾。planner 判定目标达成
-              （goal_met）且无在跑意图也会直接结束。收尾统一落 <code>done</code>，原因写入活动流；
-              暂停/排队中的任务不判定。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-4 rounded-lg border px-3 py-2">
-              <div className="flex flex-col">
-                <span className="text-sm font-medium">启用自动收尾</span>
-                <span className="text-muted-foreground text-xs">关闭后只能靠任务超时或目标闭环结束</span>
-              </div>
-              <Switch
-                checked={autoFinishEnabled}
-                disabled={!loaded || savingAutoFinish}
-                onCheckedChange={setAutoFinishEnabled}
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-sm">
-                <span>连续无新增轮数（2–20）</span>
-                <Input
-                  type="number"
-                  min={2}
-                  max={20}
-                  className="w-full font-mono text-sm sm:w-40"
-                  value={autoFinishIdle}
-                  disabled={!loaded || savingAutoFinish}
-                  onChange={(e) => setAutoFinishIdle(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span>最少规划轮数（1–50）</span>
-                <Input
-                  type="number"
-                  min={1}
-                  max={50}
-                  className="w-full font-mono text-sm sm:w-40"
-                  value={autoFinishMin}
-                  disabled={!loaded || savingAutoFinish}
-                  onChange={(e) => setAutoFinishMin(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span>覆盖率阈值 %（0 = 关闭）</span>
-                <Input
-                  type="number"
-                  min={0}
-                  max={100}
-                  className="w-full font-mono text-sm sm:w-40"
-                  value={autoFinishCoverage}
-                  disabled={!loaded || savingAutoFinish}
-                  onChange={(e) => setAutoFinishCoverage(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span>最大规划轮数（0 = 不限）</span>
-                <Input
-                  type="number"
-                  min={0}
-                  max={500}
-                  className="w-full font-mono text-sm sm:w-40"
-                  value={autoFinishMax}
-                  disabled={!loaded || savingAutoFinish}
-                  onChange={(e) => setAutoFinishMax(e.target.value)}
-                />
-              </label>
-            </div>
-            <div>
-              <Button onClick={saveAutoFinish} disabled={!loaded || savingAutoFinish}>
-                {savingAutoFinish ? "保存中…" : "保存"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="order-24">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <GaugeIcon className="size-4" />
-              意图级软预算与重复调用拦截
-            </CardTitle>
-            <CardDescription>
-              单条意图累计 token 到预算后，系统向运行中的 worker 注入一条<b>收尾提醒</b>：
-              停止扩大探索、把已有结论写回后结束（软提醒，不杀进程；任务超时与自动收尾仍是最终兜底）。
-              默认 300 万——任务 5 实测单意图均值 ≈300 万，超出的意图通常是空转。
-              <br />
-              重复调用拦截随此开关联动：同一工具+完全相同入参连续 3 次会被拦下并回喂纠正提示
-              （同一串最多拦 2 次，之后放行兜底，不会卡死）。修改后<b>对之后启动的意图生效</b>。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-4 rounded-lg border px-3 py-2">
-              <div className="flex flex-col">
-                <span className="text-sm font-medium">启用意图预算提醒</span>
-                <span className="text-muted-foreground text-xs">关闭后不注入提醒，也不做重复调用拦截</span>
-              </div>
-              <Switch
-                checked={intentBudgetEnabled}
-                disabled={!loaded || savingIntentBudget}
-                onCheckedChange={setIntentBudgetEnabled}
-              />
-            </div>
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="flex flex-col gap-1 text-sm">
-                <span>单意图 token 预算（500000–20000000）</span>
-                <Input
-                  type="number"
-                  min={500000}
-                  max={20000000}
-                  step={100000}
-                  className="w-full font-mono text-sm sm:w-48"
-                  value={intentBudgetTokens}
-                  disabled={!loaded || savingIntentBudget}
-                  onChange={(e) => setIntentBudgetTokens(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span>墙钟预算（分钟，0=关）</span>
-                <Input
-                  type="number"
-                  min={0}
-                  max={240}
-                  className="w-full font-mono text-sm sm:w-32"
-                  value={intentBudgetMinutes}
-                  disabled={!loaded || savingIntentBudget}
-                  onChange={(e) => setIntentBudgetMinutes(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span>超预算模式</span>
-                <Select value={intentBudgetMode} onValueChange={setIntentBudgetMode}>
-                  <SelectTrigger className="w-40">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="soft">soft（提醒一次）</SelectItem>
-                    <SelectItem value="hard">hard（强制收尾）</SelectItem>
-                  </SelectContent>
-                </Select>
-              </label>
-            </div>
-            <div>
-              <Button onClick={saveIntentBudget} disabled={!loaded || savingIntentBudget}>
-                {savingIntentBudget ? "保存中…" : "保存"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="order-25">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <WalletIcon className="size-4" />
-              任务级预算（token / USD / 墙钟）
-            </CardTitle>
-            <CardDescription>
-              与意图级预算互补：本预算覆盖整个任务（planner 轮、压缩、报告等所有模型调用）。
-              达到预警阈值时注入一次收敛提醒；达到 100% 直接收尾（不再跑终局规划轮），
-              终态记「未完成」而非 done。三项均为 <b>0 = 不限</b>；修改后每一轮规划前检查。
-              USD 按内置参考价估算，部分模型无定价时按 0 计（仅作为下限）。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="flex flex-col gap-1 text-sm">
-                <span>任务 token 上限（0=不限）</span>
-                <Input
-                  type="number"
-                  min={0}
-                  step={100000}
-                  className="w-full font-mono text-sm sm:w-52"
-                  value={taskBudgetTokens}
-                  disabled={!loaded || savingTaskBudget}
-                  onChange={(e) => setTaskBudgetTokens(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span>任务 USD 上限（0=不限）</span>
-                <Input
-                  type="number"
-                  min={0}
-                  step={0.01}
-                  className="w-full font-mono text-sm sm:w-40"
-                  value={taskBudgetUSD}
-                  disabled={!loaded || savingTaskBudget}
-                  onChange={(e) => setTaskBudgetUSD(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span>任务墙钟上限（分钟，0=不限）</span>
-                <Input
-                  type="number"
-                  min={0}
-                  max={10080}
-                  className="w-full font-mono text-sm sm:w-48"
-                  value={taskBudgetMinutes}
-                  disabled={!loaded || savingTaskBudget}
-                  onChange={(e) => setTaskBudgetMinutes(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                <span>预警阈值（%，50–95）</span>
-                <Input
-                  type="number"
-                  min={50}
-                  max={95}
-                  className="w-full font-mono text-sm sm:w-32"
-                  value={taskBudgetWarnPct}
-                  disabled={!loaded || savingTaskBudget}
-                  onChange={(e) => setTaskBudgetWarnPct(e.target.value)}
-                />
-              </label>
-            </div>
-            <div>
-              <Button onClick={saveTaskBudget} disabled={!loaded || savingTaskBudget}>
-                {savingTaskBudget ? "保存中…" : "保存"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="order-32">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <CpuIcon className="size-4" />
-              上下文压缩参数
-            </CardTitle>
-            <CardDescription>
-              冷节点压缩（把已完成的探索结论压成摘要）是<b>后台</b>跑的，不阻塞 agent 干活，
-              等久一点只影响摘要晚点落地。
-              <br />
-              <b>输出预算</b>是「思考 + 正文」共用的额度：思考型模型（强制 adaptive thinking
-              的那些）的思考长度随这个额度线性膨胀，额度给小了它会一直想、正文一个字都吐不出来
-              —— 实测 1500 / 2048 / 4096 / 8192 全部得到空正文。默认 65536。
-              <br />
-              <b>单块节点数上限</b>决定一次请求里塞多少个节点：实测 9 个节点 3 块里仍有 1 块失败，
-              6 个节点能稳定收尾。所以超大连通块必须切分。默认 6。
-              <br />
-              两项填 0 即使用默认值。修改后<b>对之后启动的任务生效</b>。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Label htmlFor="compaction-tokens" className="w-40 shrink-0 text-sm">
-                输出预算 (token)
-              </Label>
-              <Input
-                id="compaction-tokens"
-                type="number"
-                min={0}
-                step={1024}
-                className="w-full font-mono text-sm sm:w-40"
-                placeholder="0 = 默认 65536"
-                value={compactionTokens}
-                disabled={!loaded || savingCompaction}
-                onChange={(e) => setCompactionTokens(e.target.value)}
-              />
-              <Label htmlFor="compaction-timeout" className="w-40 shrink-0 text-sm">
-                单次超时 (秒)
-              </Label>
-              <Input
-                id="compaction-timeout"
-                type="number"
-                min={0}
-                step={60}
-                className="w-full font-mono text-sm sm:w-40"
-                placeholder="0 = 默认 1200"
-                value={compactionTimeout}
-                disabled={!loaded || savingCompaction}
-                onChange={(e) => setCompactionTimeout(e.target.value)}
-              />
-              <Label htmlFor="compaction-members" className="w-40 shrink-0 text-sm">
-                单块节点数上限
-              </Label>
-              <Input
-                id="compaction-members"
-                type="number"
-                min={0}
-                className="w-full font-mono text-sm sm:w-40"
-                placeholder="0 = 默认 6"
-                value={compactionMembers}
-                disabled={!loaded || savingCompaction}
-                onChange={(e) => setCompactionMembers(e.target.value)}
-              />
-              <Button onClick={saveCompaction} disabled={!loaded || savingCompaction}>
-                保存
-              </Button>
-            </div>
-            {/* B10:压缩器模型。规划器跑贵模型时，把机械的冷节点压缩钉在便宜模型上省钱;
-                一次一发的设计让压缩对速度远比对话敏感，低价高速模型反而是更搭的选型。 */}
-            <div className="flex flex-wrap items-center gap-2">
-              <Label htmlFor="compactor-profile" className="w-40 text-sm">
-                压缩器模型
-              </Label>
-              <Select value={compactorProfile} onValueChange={saveCompactorProfile}>
-                <SelectTrigger id="compactor-profile" className="w-72">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="0">跟随规划器（默认）</SelectItem>
-                  {llmProfileOpts.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <span className="text-muted-foreground text-xs">
-                冷节点压缩是后台的一次性调用，适合钉在低价模型上省钱。钉住的配置被删/无 Key
-                时自动落回跟随规划器；额度耗尽按绑定语义直接失败（换配置或改回「跟随规划器」）。
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-
         <Card className="order-43">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -1491,7 +1618,77 @@ export default function SystemSettingsPage() {
             </Select>
           </CardContent>
         </Card>
-
+        <Card className="order-15">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <DatabaseIcon className="size-4" />
+              证据附件限额
+            </CardTitle>
+            <CardDescription>
+              每个任务的证据附件件数与总量上限（#45/#50）。留空/0 = 恢复默认（300 件 / 500MB）。长任务触顶后
+              <code>save_evidence</code> 会失败，可在任务页删除旧附件释放配额，或在这里调高。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <Input
+                className="w-40"
+                inputMode="numeric"
+                placeholder="件数（默认 300）"
+                value={artMaxCount}
+                disabled={!loaded || savingArtifactQuota}
+                onChange={(e) => setArtMaxCount(e.target.value.replace(/[^0-9]/g, ""))}
+              />
+              <Input
+                className="w-44"
+                inputMode="numeric"
+                placeholder="总量 MB（默认 500）"
+                value={artMaxBytes}
+                disabled={!loaded || savingArtifactQuota}
+                onChange={(e) => setArtMaxBytes(e.target.value.replace(/[^0-9]/g, ""))}
+              />
+              <Button type="button" onClick={saveArtifactQuota} disabled={!loaded || savingArtifactQuota}>
+                保存
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+{showAdvanced && (
+        <Card className="order-42">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <RadioTowerIcon className="size-4" />
+              自定义脚本 · Python 解释器
+            </CardTitle>
+            <CardDescription>
+              自定义 <b>script</b> 类型工具用它跑 Python。开机会自动检测（python3 优先）；此处可手填 venv /
+              特定版本的绝对路径，留空则运行时自动检测。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <Input
+                className="font-mono text-sm"
+                placeholder="/usr/bin/python3（留空=自动检测）"
+                value={pyInterp}
+                disabled={!loaded || saving}
+                onChange={(e) => setPyInterp(e.target.value)}
+              />
+              <Button variant="outline" onClick={detectPython} disabled={!loaded || saving}>
+                重新检测
+              </Button>
+              <Button onClick={savePython} disabled={!loaded || saving}>
+                保存
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+        )}
+            </div>
+          </section>
+          <section id="maintenance" className="scroll-mt-24 space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t("settings.section.maintenance")}</h2>
+            <div className="grid grid-cols-1 items-stretch gap-4 md:gap-6 lg:grid-cols-2 [&_[data-slot=card]]:h-full [&_[data-slot=card-content]]:flex-1">
         <Card className="order-51">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -1519,7 +1716,9 @@ export default function SystemSettingsPage() {
             </Button>
           </CardContent>
         </Card>
-      </div>
+            </div>
+          </section>
+        </div>
     </div>
   );
 }

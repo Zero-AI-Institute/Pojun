@@ -148,7 +148,7 @@ const mcpPresets: MCPPreset[] = [
     transport: "stdio",
     command: "uv",
     args: "--directory mcp-servers/fofa run python fofa.py",
-    requires: "需 uv（--with-tools 已装）；环境变量填 FOFA_EMAIL/FOFA_KEY",
+    requires: "需 uv（--with-tools 已装）；编辑时可填端点 URL（中转站）与 Keys（每行一个，轮换），或环境变量 FOFA_EMAIL/FOFA_KEY",
   },
   // 以下三个为资产测绘/空间引擎的官方 MCP（issue #103）：
   // - Quake / Censys 是官方托管（Streamable HTTP），env 即认证请求头；
@@ -318,6 +318,55 @@ export default function MCPPage() {
     return Object.entries(env ?? {})
       .map(([k, v]) => `${k}=${v}`)
       .join("\n");
+  }
+
+  /** 读 env 文本里某个 KEY 的值（FOFA 专属面板用）。 */
+  function envValue(envText: string, key: string): string {
+    for (const line of envText.split("\n")) {
+      const i = line.indexOf("=");
+      if (i > 0 && line.slice(0, i).trim() === key) return line.slice(i + 1);
+    }
+    return "";
+  }
+
+  /** 写/删 env 文本里的某个 KEY（value 空串 = 删除该行），其余行原样保留。 */
+  function setEnvValue(envText: string, key: string, value: string): string {
+    const lines = envText.split("\n").filter((l) => {
+      const i = l.indexOf("=");
+      return !(i > 0 && l.slice(0, i).trim() === key);
+    });
+    if (value.trim() !== "") lines.push(`${key}=${value}`);
+    return lines.join("\n");
+  }
+
+  const [fofaTesting, setFofaTesting] = React.useState(false);
+  const [fofaTestMsg, setFofaTestMsg] = React.useState<{ ok: boolean; text: string } | null>(null);
+
+  // FOFA 连接测试：主号（带邮箱）→ key-only 备用，按 /api/mcp/fofa/test 的顺序探测。
+  async function testFofa() {
+    setFofaTesting(true);
+    setFofaTestMsg(null);
+    try {
+      const keys = envValue(form.env, "FOFA_KEYS")
+        .split(/[\s,;]+/)
+        .map((k) => k.trim())
+        .filter(Boolean);
+      const r = await api.testFofa({
+        base_url: envValue(form.env, "FOFA_BASE_URL").trim() || undefined,
+        email: envValue(form.env, "FOFA_EMAIL").trim() || undefined,
+        key: envValue(form.env, "FOFA_KEY").trim() || undefined,
+        keys: keys.length ? keys.join("\n") : undefined,
+      });
+      setFofaTestMsg(
+        r.ok
+          ? { ok: true, text: `连接成功${r.count != null ? ` · 返回 ${r.count} 条样例` : ""}${r.endpoint ? ` · ${r.endpoint}` : ""}` }
+          : { ok: false, text: r.error || "连接失败" },
+      );
+    } catch (e) {
+      setFofaTestMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setFofaTesting(false);
+    }
   }
 
   function openAdd() {
@@ -554,6 +603,49 @@ export default function MCPPage() {
               />
               跳过 TLS 证书校验（自签证书）
             </label>
+          </div>
+        )}
+        {/* FOFA 专属配置面板：端点 URL + Keys 多行（每行一个 key，key-only 轮换）。
+            仍是单一事实源 form.env：这里改的是 env 里对应 KEY，高级编辑器照常可用。 */}
+        {form.transport === "stdio" && form.name === "fofa" && (
+          <div className="grid gap-3 rounded-md border bg-muted/30 p-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="m-fofa-base">端点 URL（中转站，可留空 = 官方 fofa.info）</Label>
+              <Input
+                id="m-fofa-base"
+                className="font-mono text-sm"
+                placeholder="https://fofazhongzhuan.com/api/v1/"
+                value={envValue(form.env, "FOFA_BASE_URL")}
+                onChange={(e) => setF({ env: setEnvValue(form.env, "FOFA_BASE_URL", e.target.value) })}
+              />
+              <span className="text-muted-foreground text-xs">
+                填站点根（https://relay.example.com）会自动补 /api/v1/search/all；协议兼容官方即可。
+              </span>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="m-fofa-keys">Keys（每行一个，轮换使用；key-only 模式，可不配邮箱）</Label>
+              <Textarea
+                id="m-fofa-keys"
+                className="font-mono min-h-20"
+                placeholder={"key-1111...\nkey-2222...\nkey-3333..."}
+                value={envValue(form.env, "FOFA_KEYS")}
+                onChange={(e) => setF({ env: setEnvValue(form.env, "FOFA_KEYS", e.target.value) })}
+              />
+              <span className="text-muted-foreground text-xs">
+                每行一个 FOFA Key，触发限流自动换下一个；与下方环境变量里的
+                FOFA_EMAIL/FOFA_KEY 成对配置并存（重复 key 只留一个）。
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <Button type="button" variant="outline" onClick={() => void testFofa()} disabled={fofaTesting}>
+                {fofaTesting ? "测试中…" : "测试连接"}
+              </Button>
+              {fofaTestMsg && (
+                <span className={fofaTestMsg.ok ? "text-success text-xs" : "text-destructive text-xs"}>
+                  {fofaTestMsg.text}
+                </span>
+              )}
+            </div>
           </div>
         )}
         <div className="grid gap-2">

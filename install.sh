@@ -116,7 +116,7 @@ EOF
 for arg in "$@"; do
   case "$arg" in
     --mode=*)          MODE="${arg#--mode=}" ;;
-    --lang=*)          UI_LANG="${arg#--lang=}" ;;
+    --lang=*)          UI_LANG="${arg#--lang=}"; LANG_EXPLICIT=1 ;;
     --lang)            UI_LANG="ask" ;;
     --with-tools)      WITH_TOOLS=1 ;;
     --version=*)       VERSION="${arg#--version=}" ;;
@@ -136,6 +136,7 @@ done
 
 # ── 前置检查 ─────────────────────────────────────
 DIR_EXPLICIT="${DIR_EXPLICIT:-0}"
+LANG_EXPLICIT="${LANG_EXPLICIT:-0}"
 IS_MAC=0
 case "$(uname -s)" in
   Linux)  : ;;
@@ -317,21 +318,19 @@ configure_proxy(){
   [ "$ASSUME_YES" = "1" ] && return 0
   [ "$CAN_PROMPT" = "0" ] && return 0
 
-  printf '\n'
-  printf '是否配置出网代理？\n'
-  printf '  装机要访问 apt 源 / GitHub / npm / pypi；直连不通时在这里填一个代理最省事。\n'
-  printf '  支持格式：http://host:port 、https://host:port 、socks5://host:port 、socks5h://host:port\n'
-  printf '  带认证：http://user:pass@host:port ；留空 = 直连\n'
-  printf '代理地址（留空直连）: '
+  t proxy.title
+  t proxy.explain
+  t proxy.format
+  t proxy.auth
+  printf '%s' "$(t proxy.prompt)"
   local ans=""
   read -r ans </dev/tty || ans=""
   ans="$(printf '%s' "$ans" | tr -d ' \t"'"'"'')"
-  [ -z "$ans" ] && { info "使用直连"; return 0; }
+  [ -z "$ans" ] && { info "$(t proxy.direct)"; return 0; }
 
   ans="$(normalize_proxy "$ans")"
   if ! proxy_scheme_ok "$ans"; then
-    warn "协议不支持: $ans"
-    warn "支持 http/https/socks5/socks5h"
+    warn "$(printf "$(t proxy.bad)" "$ans")"
     return 0
   fi
   if ! proxy_has_hostport "$ans"; then
@@ -342,7 +341,6 @@ configure_proxy(){
   return 0
 }
 
-configure_proxy
 
 
 # ── 装机预检（宝塔式：先把环境摸清楚，问题前置暴露）────────────
@@ -360,20 +358,160 @@ if [ -z "$UI_LANG" ]; then
     *)       UI_LANG="zh-CN" ;;
   esac
 fi
-if [ "$UI_LANG" = "ask" ] && [ "$ASSUME_YES" != "1" ] && [ "$CAN_PROMPT" = "1" ]; then
+# ==================================================
+# 安装脚本五语消息层：选完语言后按所选语言输出交互菜单/关键里程碑
+# t <key> — 按 UI_LANG 输出；缺键回退中文。兼容 bash 3.2（纯 case）。
+# ==================================================
+t(){
+  local key="$1"; shift
+  case "${UI_LANG}:${key}" in
+    zh-CN:lang.prompt) printf '选择 [1-5, 默认=1]: ' ;;
+    en:lang.prompt) printf 'Choose [1-5, default=1]: ' ;;
+    ru:lang.prompt) printf 'Выберите [1-5, по умолчанию 1]: ' ;;
+    ja:lang.prompt) printf '選択 [1-5, 既定=1]: ' ;;
+    ko:lang.prompt) printf '선택 [1-5, 기본값=1]: ' ;;
+    ask:lang.prompt) printf '选择 / Choose [1-5, default=1]: ' ;;
+    zh-CN:mode.title) printf '\n请选择部署形态：\n' ;;
+    en:mode.title) printf '\nChoose deployment mode:\n' ;;
+    ru:mode.title) printf '\nВыберите способ развертывания:\n' ;;
+    ja:mode.title) printf '\nデプロイ方式を選択：\n' ;;
+    ko:mode.title) printf '\n배포 방식 선택:\n' ;;
+    zh-CN:mode.opt1) printf '  1) 二进制部署（推荐）  单文件 + systemd + 系统 PostgreSQL，运行时零依赖\n' ;;
+    en:mode.opt1) printf '  1) Binary (recommended)  single file + systemd + system PostgreSQL, zero runtime deps\n' ;;
+    ru:mode.opt1) printf '  1) Бинарная установка (рекомендуется)  один файл + systemd + системный PostgreSQL\n' ;;
+    ja:mode.opt1) printf '  1) バイナリ（推奨）  単一ファイル + systemd + システム PostgreSQL\n' ;;
+    ko:mode.opt1) printf '  1) 바이너리(권장)  단일 파일 + systemd + 시스템 PostgreSQL\n' ;;
+    zh-CN:mode.opt2) printf '  2) Docker 部署         容器编排，工具随镜像固定\n' ;;
+    en:mode.opt2) printf '  2) Docker                containerized, toolchain fixed in image\n' ;;
+    ru:mode.opt2) printf '  2) Docker  контейнеры, инструменты зафиксированы в образе\n' ;;
+    ja:mode.opt2) printf '  2) Docker  コンテナ構成、ツールはイメージ内\n' ;;
+    ko:mode.opt2) printf '  2) Docker  컨테이너 구성, 도구는 이미지에 포함\n' ;;
+    zh-CN:mode.prompt) printf '选择 [1]: ' ;;
+    en:mode.prompt) printf 'Choose [1]: ' ;;
+    ru:mode.prompt) printf 'Выберите [1]: ' ;;
+    ja:mode.prompt) printf '選択 [1]: ' ;;
+    ko:mode.prompt) printf '선택 [1]: ' ;;
+    zh-CN:noninteractive) printf '非交互模式，默认使用二进制部署（--mode 可显式指定）\n' ;;
+    en:noninteractive) printf 'Non-interactive mode: binary deployment by default (--mode to override)\n' ;;
+    ru:noninteractive) printf 'Неинтерактивный режим: бинарная установка по умолчанию (--mode чтобы изменить)\n' ;;
+    ja:noninteractive) printf '非対話モード：バイナリ配備が既定（--mode で変更可）\n' ;;
+    ko:noninteractive) printf '비대화형 모드: 바이너리 배포 기본(--mode로 변경 가능)\n' ;;
+    zh-CN:proxy.title) printf '\n是否配置出网代理？\n' ;;
+    en:proxy.title) printf '\nConfigure an outbound proxy?\n' ;;
+    ru:proxy.title) printf '\nНастроить исходящий прокси?\n' ;;
+    ja:proxy.title) printf '\nアウトバウンドプロキシを設定しますか？\n' ;;
+    ko:proxy.title) printf '\n아웃바운드 프록시를 설정하시겠습니까?\n' ;;
+    zh-CN:proxy.explain) printf '  装机要访问 apt 源 / GitHub / npm / pypi；直连不通时在这里填一个代理最省事。\n' ;;
+    en:proxy.explain) printf '  The installer reaches apt repos / GitHub / npm / pypi; a proxy here saves time when direct access is blocked.\n' ;;
+    ru:proxy.explain) printf '  Установщику нужны apt-репозитории / GitHub / npm / pypi; прокси экономит время при заблокированном прямом доступе.\n' ;;
+    ja:proxy.explain) printf '  インストールには apt リポジトリ / GitHub / npm / pypi へのアクセスが必要です。直接接続できない場合はプロキシを入力。\n' ;;
+    ko:proxy.explain) printf '  설치 중 apt 저장소 / GitHub / npm / pypi 접근이 필요합니다. 직접 연결이 막힌 경우 프록시를 입력하세요.\n' ;;
+    zh-CN:proxy.format) printf '  支持格式：http://host:port 、https://host:port 、socks5://host:port 、socks5h://host:port\n' ;;
+    en:proxy.format) printf '  Formats: http://host:port , https://host:port , socks5://host:port , socks5h://host:port\n' ;;
+    ru:proxy.format) printf '  Форматы: http://host:port , https://host:port , socks5://host:port , socks5h://host:port\n' ;;
+    ja:proxy.format) printf '  書式：http://host:port 、https://host:port 、socks5://host:port 、socks5h://host:port\n' ;;
+    ko:proxy.format) printf '  형식: http://host:port , https://host:port , socks5://host:port , socks5h://host:port\n' ;;
+    zh-CN:proxy.auth) printf '  带认证：http://user:pass@host:port ；留空 = 直连\n' ;;
+    en:proxy.auth) printf '  With auth: http://user:pass@host:port ; empty = direct\n' ;;
+    ru:proxy.auth) printf '  С авторизацией: http://user:pass@host:port ; пусто = напрямую\n' ;;
+    ja:proxy.auth) printf '  認証付き：http://user:pass@host:port ；空 = 直接接続\n' ;;
+    ko:proxy.auth) printf '  인증 포함: http://user:pass@host:port ; 비우면 직접 연결\n' ;;
+    zh-CN:proxy.prompt) printf '代理地址（留空直连）: ' ;;
+    en:proxy.prompt) printf 'Proxy address (empty = direct): ' ;;
+    ru:proxy.prompt) printf 'Адрес прокси (пусто = напрямую): ' ;;
+    ja:proxy.prompt) printf 'プロキシアドレス（空 = 直接接続）: ' ;;
+    ko:proxy.prompt) printf '프록시 주소(비우면 직접 연결): ' ;;
+    zh-CN:proxy.direct) printf '使用直连\n' ;;
+    en:proxy.direct) printf 'Using direct connection\n' ;;
+    ru:proxy.direct) printf 'Используется прямое соединение\n' ;;
+    ja:proxy.direct) printf '直接接続を使用\n' ;;
+    ko:proxy.direct) printf '직접 연결 사용\n' ;;
+    zh-CN:proxy.bad) printf '协议不支持: %s\n' ;;
+    en:proxy.bad) printf 'Unsupported scheme: %s\n' ;;
+    ru:proxy.bad) printf 'Схема не поддерживается: %s\n' ;;
+    ja:proxy.bad) printf '未対応のスキーム: %s\n' ;;
+    ko:proxy.bad) printf '지원하지 않는 스킴: %s\n' ;;
+    zh-CN:proxy.retry) printf '验证失败，仍使用该代理继续？(y/N) ' ;;
+    en:proxy.retry) printf 'Verification failed; keep this proxy and continue? (y/N) ' ;;
+    ru:proxy.retry) printf 'Проверка не удалась; всё равно использовать этот прокси? (y/N) ' ;;
+    ja:proxy.retry) printf '検証失敗。このプロキシのまま続行しますか？(y/N) ' ;;
+    ko:proxy.retry) printf '검증 실패. 이 프록시를 그대로 사용할까요? (y/N) ' ;;
+    zh-CN:tools.title) printf '渗透工具链安装方式：\n' ;;
+    en:tools.title) printf 'Penetration toolchain installation:\n' ;;
+    ru:tools.title) printf 'Установка набора пентест-инструментов:\n' ;;
+    ja:tools.title) printf 'ペネトレ工具チェーンの導入：\n' ;;
+    ko:tools.title) printf '침투 도구 체인 설치 방식:\n' ;;
+    zh-CN:tools.opt1) printf '  1) 全量安装（基础 + 渗透工具 + 文档渲染 + GitHub 系 + catalog 预装）\n' ;;
+    en:tools.opt1) printf '  1) Full install (base + pentest tools + document rendering + GitHub suites + catalog)\n' ;;
+    ru:tools.opt1) printf '  1) Полная установка (база + пентест-инструменты + рендеринг документов + GitHub + каталог)\n' ;;
+    ja:tools.opt1) printf '  1) フルインストール（基本 + ペネトレ工具 + ドキュメント描画 + GitHub 系 + catalog）\n' ;;
+    ko:tools.opt1) printf '  1) 전체 설치(기본 + 침투 도구 + 문서 렌더링 + GitHub 계열 + catalog)\n' ;;
+    zh-CN:tools.opt1d) printf '     最完整；弱网下约 30 分钟～2 小时，失败项自动三轮重试\n' ;;
+    en:tools.opt1d) printf '     Most complete; ~30min-2h on slow links, three automatic retries per item\n' ;;
+    ru:tools.opt1d) printf '     Самая полная; 30 мин-2 ч на медленных каналах, три автоповтора на сбой\n' ;;
+    ja:tools.opt1d) printf '     最も完全。低速回線で 30 分〜2 時間、失敗は 3 回自動リトライ\n' ;;
+    ko:tools.opt1d) printf '     가장 완전. 느린 망에서 30분~2시간, 실패 항목 3회 자동 재시도\n' ;;
+    zh-CN:tools.opt2) printf '  2) 精简安装（基础 + 渗透工具组）\n' ;;
+    en:tools.opt2) printf '  2) Lean install (base + pentest tools)\n' ;;
+    ru:tools.opt2) printf '  2) Компактная (база + пентест-инструменты)\n' ;;
+    ja:tools.opt2) printf '  2) 最小インストール（基本 + ペネトレ工具）\n' ;;
+    ko:tools.opt2) printf '  2) 경량 설치(기본 + 침투 도구)\n' ;;
+    zh-CN:tools.opt2d) printf '     约 5～15 分钟；文档渲染/GitHub 系/catalog 随后在 Web「宿主环境」页按需补\n' ;;
+    en:tools.opt2d) printf '     ~5-15min; document rendering / GitHub suites / catalog installed later from the web UI\n' ;;
+    ru:tools.opt2d) printf '     5-15 мин; остальное доустанавливается из веб-интерфейса\n' ;;
+    ja:tools.opt2d) printf '     5〜15 分。描画/GitHub 系/catalog は後から Web UI で導入\n' ;;
+    ko:tools.opt2d) printf '     5~15분. 문서 렌더링/GitHub 계열/catalog는 웹 UI에서 추가\n' ;;
+    zh-CN:tools.opt3) printf '  3) 暂不安装（只装平台本体）\n' ;;
+    en:tools.opt3) printf '  3) Skip for now (platform only)\n' ;;
+    ru:tools.opt3) printf '  3) Пока не устанавливать (только платформа)\n' ;;
+    ja:tools.opt3) printf '  3) 今は導入しない（プラットフォームのみ）\n' ;;
+    ko:tools.opt3) printf '  3) 지금 설치하지 않음(플랫폼만)\n' ;;
+    zh-CN:tools.opt3d) printf '     最快跑起来；工具全部在 Web「宿主环境」页按需一键安装\n' ;;
+    en:tools.opt3d) printf '     Fastest path to running; all tools installable on-demand from the web UI\n' ;;
+    ru:tools.opt3d) printf '     Быстрейший запуск; инструменты доустанавливаются из веб-интерфейса\n' ;;
+    ja:tools.opt3d) printf '     最速で起動。ツールは Web UI から必要に応じて導入\n' ;;
+    ko:tools.opt3d) printf '     가장 빠르게 기동. 도구는 웹 UI에서 필요 시 설치\n' ;;
+    zh-CN:apt.switch) printf '是否切换 apt 源到清华镜像并重试？（原源自动备份）[y/N]: ' ;;
+    en:apt.switch) printf 'Switch apt sources to the Tsinghua mirror and retry? (original backed up) [y/N]: ' ;;
+    ru:apt.switch) printf 'Переключить apt на зеркало Tsinghua и повторить? (старые источники сохранены) [y/N]: ' ;;
+    ja:apt.switch) printf 'apt 소스를 清華 미러로 전환 후 재시도합니다까？（기존 자동 백업）[y/N]: ' ;;
+    ko:apt.switch) printf 'apt 소스를 칭화 미러로 전환 후 재시도할까요？（기존 소스 자동 백업）[y/N]: ' ;;
+    zh-CN:port.busy) printf '端口 %s 已被占用：若为旧版 Pojun 服务，安装会自动接管；否则请调整 --listen\n' ;;
+    en:port.busy) printf 'Port %s is already in use: an existing Pojun install will take it over; otherwise adjust --listen\n' ;;
+    ru:port.busy) printf 'Порт %s занят: существующая установка Pojun перехватит его; иначе измените --listen\n' ;;
+    ja:port.busy) printf 'ポート %s は使用中：旧 Pojun ならインストールが引き継ぎます。それ以外は --listen を調整\n' ;;
+    ko:port.busy) printf '포트 %s 사용 중: 기존 Pojun 설치가 인수합니다. 그 외에는 --listen 조정\n' ;;
+    zh-CN:ready) printf '服务已就绪 → http://%s:%s（首次访问设置管理员密码）\n' ;;
+    en:ready) printf 'Service is ready → http://%s:%s (set the admin password on first visit)\n' ;;
+    ru:ready) printf 'Сервис готов → http://%s:%s (задайте пароль администратора при первом входе)\n' ;;
+    ja:ready) printf 'サービス準備完了 → http://%s:%s（初回アクセスで管理者パスワードを設定）\n' ;;
+    ko:ready) printf '서비스 준비 완료 → http://%s:%s(첫 접속 시 관리자 비밀번호 설정)\n' ;;
+    zh-CN:next.steps) printf '下一步：①设置管理员密码 ②「LLM 配置」配通道 ③「系统→MCP」用预设接入 FOFA/Playwright ④建任务可套用内置 Playbook\n' ;;
+    en:next.steps) printf 'Next steps: 1) set the admin password 2) configure LLM channels 3) connect MCP presets (FOFA/Playwright) 4) create a task from a built-in playbook\n' ;;
+    ru:next.steps) printf 'Далее: 1) задайте пароль администратора 2) настройте LLM-каналы 3) подключите MCP-пресеты (FOFA/Playwright) 4) создайте задачу из встроенного плейбука\n' ;;
+    ja:next.steps) printf '次のステップ：①管理者パスワード設定 ②「LLM 設定」でチャネル構成 ③「システム→MCP」でプリセット接続（FOFA/Playwright） ④内蔵プレイブックでタスク作成\n' ;;
+    ko:next.steps) printf '다음 단계: ①관리자 비밀번호 설정 ②「LLM 구성」에서 채널 구성 ③「시스템→MCP」프리셋 연결(FOFA/Playwright) ④내장 플레이북으로 작업 생성\n' ;;
+    *) ;;
+  esac
+}
+# 交互模式下语言菜单永远出现（检测值只作默认项，回车即默认）；
+# 显式 --lang=<x> 或非交互（-y / 无 TTY）才跳过。
+if [ "$LANG_EXPLICIT" != "1" ] && [ "$ASSUME_YES" != "1" ] && [ "$CAN_PROMPT" = "1" ]; then
   echo "── 界面语言 / Interface language ──"
   echo "  1) 中文 (默认)"
   echo "  2) English"
   echo "  3) Русский"
   echo "  4) 日本語"
   echo "  5) 한국어"
-  printf "选择 / Choose [1-5, default=1]: "
+  printf "%s" "$(t lang.prompt)"
   read -r lang_ans </dev/tty || lang_ans=""
   case "$lang_ans" in
+    1) UI_LANG="zh-CN" ;;
     2) UI_LANG="en" ;;
     3) UI_LANG="ru" ;;
     4) UI_LANG="ja" ;;
     5) UI_LANG="ko" ;;
+    "") : ;;
     *) UI_LANG="zh-CN" ;;
   esac
 fi
@@ -387,6 +525,8 @@ if [ "$UI_LANG" != "zh-CN" ]; then
   "ui": { "locale": "'"$UI_LANG"'" }'
 fi
 ok "界面语言 / UI language: $UI_LANG"
+
+configure_proxy  # 语言定稿后再问代理：提示语跟随所选语言
 preflight(){
   info "── 装机预检 ──"
   # 预检在 set -e + pipefail 下运行：每一条探测都必须容错（|| true），
@@ -465,20 +605,21 @@ choose_tool_groups(){
   [ "$ASSUME_YES" = "1" ] && return 0
   [ "$CAN_PROMPT" = "0" ] && return 0
   [ "$TOOLS_CHOSEN" = "1" ] && return 0
+  [ "$WITH_TOOLS" = "1" ] && return 0   # --with-tools = 已选定全量，不再问
   printf '\n'
-  printf '渗透工具链安装方式？\n'
-  printf '  1) 全量安装（基础 + 渗透工具 + 文档渲染 + GitHub 系 + catalog 预装）\n'
-  printf '     最完整；弱网下约 30 分钟～2 小时，失败项自动三轮重试\n'
-  printf '  2) 精简安装（基础 + 渗透工具组）\n'
-  printf '     约 5～15 分钟；文档渲染/GitHub 系/catalog 随后在 Web「宿主环境」页按需补\n'
-  printf '  3) 暂不安装（只装平台本体）\n'
-  printf '     最快跑起来；工具全部在 Web「宿主环境」页按需一键安装\n'
+  t tools.title
+  t tools.opt1
+  t tools.opt1d
+  t tools.opt2
+  t tools.opt2d
+  t tools.opt3
+  t tools.opt3d
   local ans=""
   read -r ans </dev/tty || ans=""
   case "$ans" in
-    2) TOOLS_BASE=1; TOOLS_PENTEST=1; TOOLS_DOCS=0; TOOLS_GITHUB=0; TOOLS_CATALOG=0;;
-    3) TOOLS_BASE=0; TOOLS_PENTEST=0; TOOLS_DOCS=0; TOOLS_GITHUB=0; TOOLS_CATALOG=0;;
-    *) TOOLS_BASE=1; TOOLS_PENTEST=1; TOOLS_DOCS=1; TOOLS_GITHUB=1; TOOLS_CATALOG=1;;
+    2) TOOLS_BASE=1; TOOLS_PENTEST=1; TOOLS_DOCS=0; TOOLS_GITHUB=0; TOOLS_CATALOG=0; WITH_TOOLS=1;;
+    3) TOOLS_BASE=0; TOOLS_PENTEST=0; TOOLS_DOCS=0; TOOLS_GITHUB=0; TOOLS_CATALOG=0; WITH_TOOLS=0;;
+    *) TOOLS_BASE=1; TOOLS_PENTEST=1; TOOLS_DOCS=1; TOOLS_GITHUB=1; TOOLS_CATALOG=1; WITH_TOOLS=1;;
   esac
   TOOLS_CHOSEN=1
 }
@@ -495,7 +636,7 @@ apt_mirror_failover_offer(){
   warn "apt 关键包连续失败，疑似系统源不可用/极慢（国内环境常见）"
   local switched=0
   if [ "$ASSUME_YES" != "1" ] && [ "$CAN_PROMPT" = "1" ]; then
-    printf '是否切换 apt 源到清华镜像并重试？（原源自动备份）[y/N]: '
+    printf '%s' "$(t apt.switch)"
     local ans=""
     read -r ans </dev/tty || ans=""
     case "$ans" in y|Y|yes) switched=1;; esac
@@ -556,7 +697,7 @@ if [ -n "$INSTALL_PROXY" ]; then
     if [ "$ASSUME_YES" = "1" ] || [ "$CAN_PROMPT" = "0" ]; then
       die "代理不可用，中止安装（用 --install-proxy= 修正，或不传该参数走直连）"
     fi
-    printf '仍然使用这个代理继续？(y/N) '
+    printf '%s' "$(t proxy.retry)"
     local _ans=""; read -r _ans </dev/tty || _ans=""
     case "$_ans" in
       y|Y|yes|YES) : ;;
@@ -954,13 +1095,13 @@ choose_mode(){
   fi
   if [ "$ASSUME_YES" = "1" ] || [ "$CAN_PROMPT" = "0" ]; then
     MODE="binary"
-    info "非交互模式，默认使用二进制部署（--mode 可显式指定）"
+    info "$(t noninteractive)"
     return
   fi
-  printf '\n请选择部署形态：\n'
-  printf '  1) 二进制部署（推荐）  单文件 + systemd + 系统 PostgreSQL，运行时零依赖\n'
-  printf '  2) Docker 部署         容器编排，工具随镜像固定\n'
-  printf '选择 [1]: '
+  t mode.title
+  t mode.opt1
+  t mode.opt2
+  printf '%s' "$(t mode.prompt)"
   local pick=""
   read -r -t 60 pick </dev/tty || true
   case "${pick:-1}" in
@@ -978,7 +1119,7 @@ normalize_listen
 # ── 端口占用预检（normalize_listen 之后：LISTEN_PORT 此刻才确定）─────────
 if command -v ss >/dev/null 2>&1 && [ -n "${LISTEN_PORT:-}" ]; then
     if ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${LISTEN_PORT}$"; then
-      warn "端口 ${LISTEN_PORT} 已被占用：若为旧版 Pojun 服务，安装会自动接管；否则请调整 --listen"
+      warn "$(printf "$(t port.busy)" "${LISTEN_PORT}")"
     fi
 fi
 ok "部署形态: $MODE  目标目录: $INSTALL_DIR  监听: $LISTEN_ADDR"
@@ -1055,7 +1196,9 @@ fetch_release(){
   # 恒走官方源：镜像只加速大文件，校验清单不接受镜像路径。
   "${CURL[@]}" "https://github.com/$REPO/releases/download/$VERSION/SHA256SUMS" -o "$TMP/SHA256SUMS" \
     || die "取不到 SHA256SUMS，无法校验 $zip（拒绝安装未经校验的二进制；可重试或用 --install-proxy 换出口）"
-  ( cd "$TMP" && grep " $zip\$" SHA256SUMS | sha256sum -c - ) || die "SHA256 校验失败"
+  # tr -d '\r'：镜像/代理偶发把清单转成 CRLF（自建镜像实测踩过），会让 grep 的
+  # 行尾锚匹配不上而误报校验失败；官方源恒为 LF，此管道对两种情况都成立。
+  ( cd "$TMP" && grep " $zip\$" SHA256SUMS | tr -d '\r' | sha256sum -c - ) || die "SHA256 校验失败"
   ok "SHA256 校验通过"
 
   unzip -oq "$TMP/$zip" -d "$TMP/unpack" || die "解压失败（需要 unzip）"
@@ -2008,6 +2151,11 @@ case "$MODE" in
   *) die "未知部署形态: $MODE" ;;
 esac
 
+# 工具链安装方式：交互模式必问（1 全量 / 2 精简 / 3 暂不）；--with-tools=已选全量，
+# -y / 无 TTY 不打扰（此时不装，Web「宿主环境」页随时可补）。
+if [ "$IS_MAC" != "1" ]; then
+  choose_tool_groups
+fi
 if [ "$WITH_TOOLS" = "1" ]; then
   if [ "$IS_MAC" = "1" ]; then
     # macOS：apt/dnf 体系不可用，改用 Homebrew 逐包 best-effort 安装核心件
@@ -2035,7 +2183,6 @@ if [ "$WITH_TOOLS" = "1" ]; then
     fi
     ok "macOS 核心件安装完成（brew install 按需补其余工具）"
   else
-    choose_tool_groups
     install_tools
   fi
 fi
@@ -2056,7 +2203,7 @@ for _n in $(seq 1 30); do
   curl -fsS -o /dev/null "http://${PROBE_HOST}:${PORT}/api/health" 2>/dev/null || health_rc=$?
   echo "[*] health check #${_n}: rc=${health_rc}"
   if [ "$health_rc" = "0" ]; then
-    ok "服务已就绪 → http://${PROBE_HOST}:${PORT}（首次访问设置管理员密码）"
+    ok "$(printf "$(t ready)" "${PROBE_HOST}" "${PORT}")"
     # 不再用 hostname -I 猜 LAN IP：探测地址就是用户指定的绑定地址。
     ACCESS_WILDCARD=0
     case "$LISTEN_ADDR" in
@@ -2064,12 +2211,18 @@ for _n in $(seq 1 30); do
     esac
     if [ "$ACCESS_WILDCARD" = "1" ]; then
       warn "监听所有接口（${LISTEN_ADDR}）：其他主机可通过本机 IP 访问控制台；默认仅本机，跨机请显式指定绑定地址或走反向代理"
+      # 防火墙提示（v0.12.48 同款易用件；只提示不自动改防火墙）
+      if command -v ufw >/dev/null 2>&1 && sudo -n ufw status 2>/dev/null | grep -q "active"; then
+        warn "检测到 ufw 已启用：如其他主机无法访问，放行端口 ${PORT} → sudo ufw allow ${PORT}/tcp"
+      elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+        warn "检测到 firewalld 已启用：如其他主机无法访问，放行端口 → sudo firewall-cmd --add-port=${PORT}/tcp --permanent && sudo firewall-cmd --reload"
+      fi
     elif [ "$PROBE_HOST" = "127.0.0.1" ] || [ "$PROBE_HOST" = "[::1]" ]; then
       info "默认仅本机；跨机访问需显式 --listen=0.0.0.0:${PORT} 或反向代理"
     else
       warn "控制台绑定在 ${PROBE_HOST}:${PORT}，其他主机可直接访问；请确认暴露面或改用反向代理"
     fi
-    info "下一步：①设置管理员密码 ②「LLM 配置」配通道 ③「系统→MCP」用预设接入 FOFA/Playwright ④建任务可套用内置 Playbook"
+    t next.steps
     if [ "$MODE" = "binary" ]; then
       if [ "$IS_MAC" = "1" ]; then
         tail -5 "$INSTALL_DIR/pojun.launchd.log" 2>/dev/null || true

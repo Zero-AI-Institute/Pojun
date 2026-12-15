@@ -46,6 +46,10 @@ type TaskDTO struct {
 	CompletedUnix      int64              `json:"completed_unix"`     // completed_at as unix seconds (0 if unfinished)
 	LastActivity       int64              `json:"last_activity_unix"` // unix seconds of the last activity (0 if none)
 	Paused             bool               `json:"paused"`
+	// CreatedOnly「仅创建」：paused + 从未真正运行（first_run 为空）+ 仍是 created；
+	// FirstRunUnix 首次真正运行时刻，0 = 从未运行。
+	CreatedOnly bool  `json:"created_only"`
+	FirstRunUnix int64 `json:"first_run_unix"`
 	Queued             bool               `json:"queued"`
 	Tokens             TokenTotalDTO      `json:"tokens"` // whole-task token consumption
 	GoalsTotal         int                `json:"goals_total"`
@@ -104,6 +108,10 @@ func tokenTotalDTO(u db.TokenUsage) TokenTotalDTO {
 
 func taskDTO(t *Task, status string) TaskDTO {
 	lifecycle := t.lifecycleSnapshot()
+	// 「仅创建」= 以暂停态落库且从未真正运行过（paused=true + status=created +
+	// first_run 为空）。跑过再暂停时 status 已不是 created；终态复活清 first_run
+	// 后 status 是 running，都不会误判（内部版 v0.12.53 同款口径）。
+	createdOnly := lifecycle.Paused && lifecycle.FirstRunAt == 0 && status == "created"
 	llmState := t.llmStateSnapshot()
 	sourceIDs := make([]string, 0, len(lifecycle.SourceTaskIDs))
 	for _, id := range lifecycle.SourceTaskIDs {
@@ -126,7 +134,11 @@ func taskDTO(t *Task, status string) TaskDTO {
 		CompletedAt:        completedRFC(lifecycle.CompletedAt),
 		CompletedUnix:      lifecycle.CompletedAt,
 		Paused:             lifecycle.Paused,
-		Queued:             lifecycle.Queued,
+		// CreatedOnly 标记「仅创建」：以暂停态落库、且从未真正运行过。前端据此显示
+		// 「仅创建」而不是「已暂停」（两者 DB 上都是 paused=true）。
+		CreatedOnly:  createdOnly,
+		FirstRunUnix: lifecycle.FirstRunAt,
+		Queued:       lifecycle.Queued,
 		LLMProfileID:       llmState.ProfileID,
 		LLMProfileIDs:      profileIDs,
 		ActiveLLMProfileID: llmState.ActiveID,

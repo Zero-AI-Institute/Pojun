@@ -75,6 +75,10 @@ type webuiHandler struct {
 	// prefixFn 每请求读当前路径前缀（issue #34）：nil = 无前缀。保存前缀后
 	// reloadAdminGuard 即改快照，下次响应就按新前缀替换哨兵，不重建 handler。
 	prefixFn func() string
+	// localeFn 每请求读当前界面语言（首装语言选择的落地路径）：nil = 不注入。
+	// 文档响应在没有 pojun_locale cookie 时下发该语言 cookie，未登录首屏
+	// （/setup、/login）即按安装所选语言渲染；浏览器手动切换过的 cookie 优先。
+	localeFn func() string
 }
 
 // prefix 返回当前路径前缀（"" = 关闭）。applyBasePrefix 对无哨兵内容是纯
@@ -285,6 +289,7 @@ func (h *webuiHandler) serveDoc(w http.ResponseWriter, r *http.Request, p string
 		// document namespace only. Assets never take this path.
 		if h.shellFallback {
 			if shell, ok := h.docs["index.html"]; ok {
+				h.setLocaleCookie(w, r)
 				w.Header().Set("Cache-Control", "no-cache")
 				w.Header().Set("Vary", "Accept")
 				http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(h.withPrefix(shell)))
@@ -294,10 +299,31 @@ func (h *webuiHandler) serveDoc(w http.ResponseWriter, r *http.Request, p string
 		h.serve404Doc(w, r)
 		return
 	}
+	h.setLocaleCookie(w, r)
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Vary", "Accept")
 	w.Header().Set("ETag", `"`+docETag(h.build, name)+`"`)
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(h.withPrefix(b)))
+}
+
+// setLocaleCookie 把当前界面语言下发给没有该 cookie 的浏览器（不可 HttpOnly：
+// 前端 boot 脚本要读 document.cookie 做 pre-paint）。仅在文档响应注入；
+// 已有 cookie（含用户手动切换）永不覆盖。
+func (h *webuiHandler) setLocaleCookie(w http.ResponseWriter, r *http.Request) {
+	if h.localeFn == nil {
+		return
+	}
+	if _, err := r.Cookie("pojun_locale"); err == nil {
+		return
+	}
+	loc := h.localeFn()
+	if loc == "" {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: "pojun_locale", Value: loc, Path: "/",
+		MaxAge: 31536000, SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func (h *webuiHandler) serve404Doc(w http.ResponseWriter, r *http.Request) {

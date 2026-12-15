@@ -11,7 +11,6 @@
 > 破军(포준) — 북두칠성의 일곱 번째 별, 결단과 격변을 관장하는 별.<br/>
 > 방어선의 균열을 찾아내고, 그 균열을 증명해 보이겠다.
 
-[![Release](https://img.shields.io/github/v/release/chu0119/Pojun?label=버전&color=red)](https://github.com/chu0119/Pojun/releases)
 [![CI](https://github.com/chu0119/Pojun/actions/workflows/ci.yml/badge.svg)](https://github.com/chu0119/Pojun/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white)
@@ -43,6 +42,12 @@
 ```bash
 curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
 ```
+
+설치 스크립트는 먼저 **인터페이스 언어**를 묻습니다(中文 / English / Русский /
+日本語 / 한국어 — Enter는 기본값). 이후 설치 대화는 해당 언어로 진행되며 설치된
+콘솔도 해당 언어로 열립니다. 이어서 배포 형태(바이너리 / Docker), 아웃바운드 프록시
+(빈값 = 직접 연결), 침투 도구 체인 설치 방식(전체 / 경량 / 나중에 — 경량과 나중에는
+「호스트 환경」페이지에서 언제든 추가 가능)을 확인합니다.
 
 **macOS 13+ (Apple Silicon / Intel, 한 줄 명령, sudo 불필요):**
 
@@ -78,19 +83,6 @@ docker compose up -d
 
 ---
 
-## 🆕 최근 주요 업데이트
-
-| 업데이트 | 의미 |
-|---|---|
-| **UI 5개 언어 지원** | 中文 / English / Русский / 日本語 / 한국어: 설치 시 선택, 업데이트 후에도 유지, 설정에서 언제든 전환 — 배지·테이블·폼·서버 메시지까지 포함 |
-| **출구 서킷 브레이커 및 자가 치유** | 연결 실패가 반복되면 브레이커 작동, 5→15→30→60→120분 백오프 후 자동 복구, 일시중지된 작업 자동 재개 — 네트워크 단절로도 프로젝트는 죽지 않습니다 |
-| **스케줄링 회복성** | 전기요금 피크대 자동 중지·재개, 크래시 후 자동 복구, 타임아웃 작업 현장 재시작(그래프·발견 무손실) |
-| **플래닝 가시성** | planner의 각 라운드·타임아웃·실패가 작업 페이지에 인라인 표시 — 블랙박스 해소 |
-| **알림과 보존** | DingTalk / WeCom / Feishu / Telegram / Webhook 전송·재시도. 트래픽 보존 정책은 fail-closed 보호 세트 포함 |
-
-> 내부판은 여기에 한 세대 더 앞선 능력을 추가: **허니팟 대응 실행 샌드박스, OPSEC 거버넌스 허브, 포스트익스플로잇 4도메인 상태 기계, 사이버 범죄 단속 모듈** — [📌 내부판 출시 공지](https://github.com/chu0119/Pojun/issues/133) 참조.
-
----
 
 ## 왜 Pojun인가
 
@@ -216,6 +208,18 @@ Pojun의 목표는 "AI가 더 많은 도구를 호출하게 하는 것"이 아�
 | 시스템 설정: 보안 강화·알림 보존·표시 언어(5개) 전환 | 로그인: 첫 설치에서 언어 선택 — 5개 언어 즉시 사용 |
 | :---: | :---: |
 | ![시스템 설정](screenshots/ko/pojun-settings.png) | ![로그인](screenshots/ko/pojun-login.png) |
+
+| 채팅 & 협업: 작업 Q&A, 즉석 분석, 다중 세션 컨텍스트 참조 | Egress 상태: 녹화 프록시 / 풀 / 글로벌 / 직접 형태와 누출 판정 |
+| :---: | :---: |
+| ![채팅](screenshots/ko/pojun-chat.png) | ![Egress 상태](screenshots/ko/pojun-egress.png) |
+
+| FOFA 연결 설정: 릴레이 엔드포인트, 다중 키 로테이션, 원클릭 연결 테스트 | 시스템 로그: 엔진/서비스 이벤트 스트림(감사와 문제 해결) |
+| :---: | :---: |
+| ![FOFA 설정](screenshots/ko/pojun-mcp-fofa.png) | ![시스템 로그](screenshots/ko/pojun-logs.png) |
+
+| 고급 설정: 제약 주입 / 인텐트 소프트 예산 / 피크밸 스케줄 / 압축 / 실험 기능을 필요시 표시 | 모바일: 390px 폭에서 채팅 / 작업 / 설정 사용 가능 |
+| :---: | :---: |
+| ![고급 설정](screenshots/ko/pojun-settings-advanced.png) | ![모바일](screenshots/ko/pojun-mobile-chat.png) |
 
 ---
 
@@ -406,7 +410,7 @@ fail-closed.
 
 ## 내장 자산: 스킬 / MCP / 도구
 
-**스킬** — 24개 내장 방법론 팩(agentskills.io 규격, intent에 따라 자동 라우팅):
+**스킬** — 35개 내장 방법론 팩(agentskills.io 규격, intent에 따라 자동 라우팅):
 `vuln-hunting` / `attack-surface-recon` / `web-attack-methods` / `api-security-testing` /
 `api-recon` / `source-code-hunting` / `component-vuln-intel` / `smart-contract-audit` /
 `cloud-attack-methods` / `cloud-k8s-hunting` / `active-directory-attack` / `ai-llm-app-attack` /
@@ -435,6 +439,26 @@ killwxapkg/wedecode), 미들웨어 프로토콜(MQTT/AMQP/DB 클라이언트/SOA
 
 ---
 
+## 에이전트 자율 범위 승인(scope_auto_approve)과 DeepSeek 네이티브 검색
+
+**scope_auto_approve**(내부판 v0.12.50 이식): 에이전트가 `add_task_scope`로 작업
+범위를 넓힐 때 세 가지 정책이 적용됩니다 — **all**(기본: 즉시 approved), **covered**
+(승인된 작업/기업 범위 또는 등록된 기업 자산으로 커버될 때만 자동 승인), **off**
+(수동 승인, S1 시맨틱). 폭주 방지는 항상 유효: 공개 접미사, 과도하게 넓은 CIDR
+(공망 ≥/16), 목표 오타 의심 후보는 항상 거부되며, 공개 인프라 도메인은 절대 채택되지
+않고, `remove_task_scope`는 **에이전트가 추가한 행**만 철회할 수 있습니다.
+설정 → 보안에서 언제든 전환 가능합니다.
+
+`web_search`의 deepseek 백엔드는 DeepSeek **네이티브 검색 API**
+(`POST /v1/tools/search`)를 직접 호출합니다 — 성공 요청 단위 과금(약 1000회 5위안),
+**모델 토큰 소모 없음**, 쿼리는 그대로 전달되어 공식 검색 구문이 모두 동작하며,
+공식 도메인 https 강제의 독립 자격 증명을 지원합니다.
+
+> 전체 케이퍼빌리티 심화(20장: 엔진, 게이트, 이중 그래프, 증거 체인, 컨텍스트 경제,
+> 비용 통제, 범위와 egress, 인텔리전스 운영, 레드팀, 미니프로그램, 모바일 & 바이너리,
+> 소스/API 계약, 다중 공격면, egress 인프라, 확장성, 자산 맵, 운영 인계)는
+> [중국어 전체판](README.md)에 있습니다.
+
 ## 실제로 다른 점
 
 | 차원 | 전형적 유사 제품 | Pojun |
@@ -455,7 +479,7 @@ killwxapkg/wedecode), 미들웨어 프로토콜(MQTT/AMQP/DB 클라이언트/SOA
 | 비용 | 단일 채널 | 멀티 채널 로테이션 + 서킷 브레이커 + 역할 라우팅 + 예산 게이트 + 캐시(실측 93% 적중) |
 | 납품 | Markdown | 공문 수준 Word(표지/목차/재검증/트래픽 증거/수정 로드맵) + 취약점별 docx |
 
-v0.4.138 시점에서 이 **조합**(목표 게이트 + 증거 등급 + 결정론적 회귀 + 계층화 컨텍스트 +
+이 **조합**(목표 게이트 + 증거 등급 + 결정론적 회귀 + 계층화 컨텍스트 +
 범위 하드 제약 + 출구 영수증 + 예산 게이트 + 평가 harness)을 하나의 플랫폼으로 출시하는
 오픈소스 자율 침투 플랫폼은 다른 곳에서 본 적이 없습니다.
 

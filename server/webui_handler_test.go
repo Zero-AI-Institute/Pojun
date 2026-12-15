@@ -367,3 +367,30 @@ func TestWebuiNextFlatPayloadResolved(t *testing.T) {
 		t.Fatalf("malformed flat = %d, want 404", w3.Code)
 	}
 }
+
+// 首装语言 → 未登录首屏（Kali 全新安装实测）：config.ui.locale 注入与 settings
+// 播种都对，但 /setup、/login 的首屏没有 pojun_locale cookie，永远按默认语言渲染。
+// 文档响应由服务端补发该 cookie（pre-paint 生效）；已有 cookie（用户手动切换）
+// 永不覆盖；资产响应永不注入。
+func TestWebuiDocSetsLocaleCookie(t *testing.T) {
+	h := newWebuiHandler(testWebuiFS())
+	h.localeFn = func() string { return "en" }
+
+	w := serveReq(h, http.MethodGet, "/login", nil)
+	if sc := w.Header().Get("Set-Cookie"); !strings.Contains(sc, "pojun_locale=en") {
+		t.Fatalf("login doc Set-Cookie = %q, want pojun_locale=en", sc)
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/login", nil)
+	r.AddCookie(&http.Cookie{Name: "pojun_locale", Value: "ja"})
+	w2 := httptest.NewRecorder()
+	h.ServeHTTP(w2, r)
+	if sc := w2.Header().Get("Set-Cookie"); strings.Contains(sc, "pojun_locale") {
+		t.Fatalf("existing cookie must not be overwritten, got %q", sc)
+	}
+
+	w3 := serveReq(h, http.MethodGet, "/_next/static/chunks/a.js", nil)
+	if sc := w3.Header().Get("Set-Cookie"); sc != "" {
+		t.Fatalf("asset response must not set cookie, got %q", sc)
+	}
+}

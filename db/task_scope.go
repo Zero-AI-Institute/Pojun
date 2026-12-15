@@ -25,6 +25,268 @@ const (
 	StateScopeRejected = "rejected"
 )
 
+// scope_auto_approve 策略（内部版 v0.12.50 下放）：agent 新增范围时的自动批准口径。
+//   - off     ：一律 pending（S1 人工审批语义；公开版历史行为）
+//   - covered ：候选已被「已批准的任务范围 / 已批准的企业范围」覆盖时自动批准
+//   - all     ：全部自动批准（危险范围校验仍然保留：公共后缀/过宽网段照拒）
+const (
+	ScopeAutoApproveOff     = "off"
+	ScopeAutoApproveCovered = "covered"
+	ScopeAutoApproveAll     = "all"
+)
+
+// NormalizeScopeAutoApprove 把设置值归一成三种策略，未知值按 covered 处理
+// （强归属覆盖自动批准是期望的保守默认，而不是全量放行）。公开版缺省由
+// server 层给 all（与内部版一致），运营者可在设置页显式改回 off/covered。
+func NormalizeScopeAutoApprove(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case ScopeAutoApproveOff, "none", "false":
+		return ScopeAutoApproveOff
+	case ScopeAutoApproveAll, "always", "true", "on":
+		return ScopeAutoApproveAll
+	default:
+		return ScopeAutoApproveCovered
+	}
+}
+
+// scopeAutoApproveMode 读取装配时注入的策略；未注入（测试/库层直用）按 off。
+func (s *AssetStore) scopeAutoApproveMode() string {
+	if s.scopeAutoApprove == nil {
+		return ScopeAutoApproveOff
+	}
+	return NormalizeScopeAutoApprove(s.scopeAutoApprove())
+}
+
+// autoApproveDecision 按当前策略判断一条 agent 申请是否应自动批准，并返回
+// 写进 reason 的审计说明。手动（operator）申请不走这里——它本身就是批准动作。
+func (s *AssetStore) autoApproveDecision(taskID int64, cand TaskScope, source string) (bool, string) {
+	if source != "agent" {
+		return false, ""
+	}
+	switch s.scopeAutoApproveMode() {
+	case ScopeAutoApproveAll:
+		return true, "[自动批准] scope_auto_approve=all（全量放行，危险范围校验仍生效）"
+	case ScopeAutoApproveCovered:
+		if covered, evidence := s.scopeCandidateCovered(s.loadScopeCoverage(taskID), cand); covered {
+			return true, "[自动批准] 命中已批准归属：" + evidence
+		}
+	}
+	return false, ""
+}
+
+// appendScopeNote 在 reason 末尾追加审计说明，保留运营者/模型的原始依据。
+func appendScopeNote(reason, note string) string {
+	reason = strings.TrimSpace(reason)
+	if note == "" {
+		return reason
+	}
+	if reason == "" {
+		return note
+	}
+	return reason + "\n" + note
+}
+
+// scopeCoverage 是一次性加载的「已批准归属」快照，供候选范围覆盖判定复用，
+// 避免逐条候选重复查库（Reconcile 一次评估几十条 pending 行）。
+type scopeCoverage struct {
+	domains        []string
+	nets           []*net.IPNet
+	companyDomains []string
+	companyNets    []*net.IPNet
+	// companyIDs 是任务关联企业，用于查「企业资产已登记」的强归属证据
+	// （自有 APK 域名、app 资产显式 company_id 等，不必先进 company_scope）。
+	companyIDs []int64
+}
+
+// loadScopeCoverage 读取任务已批准范围 + 任务关联企业的已批准范围。
+// 任务关联企业 = 已批准的 kind=company 范围行 ∪ 已挂到任务上的资产 company_id。
+func (s *AssetStore) loadScopeCoverage(taskID int64) scopeCoverage {
+	var cov scopeCoverage
+	rows, err := s.db.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,'')
+FROM task_scope
+WHERE task_id=$1 AND state='approved' AND source <> 'auto'`, taskID)
+	if err == nil {
+		for rows.Next() {
+			var kind, domain, netText string
+			if rows.Scan(&kind, &domain, &netText) != nil {
+				continue
+			}
+			switch kind {
+			case "ip", "cidr":
+				if _, n, e := net.ParseCIDR(netText); e == nil {
+					cov.nets = append(cov.nets, n)
+				}
+			default:
+				if d := DomainKey(domain); d != "" {
+					cov.domains = append(cov.domains, d)
+				}
+			}
+		}
+		rows.Close()
+	}
+	companyIDs := s.taskCompanyIDs(taskID)
+	cov.companyIDs = companyIDs
+	if len(companyIDs) == 0 {
+		return cov
+	}
+	rows, err = s.db.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,'')
+FROM company_scope WHERE state='approved' AND company_id = ANY($1::bigint[])`, companyIDs)
+	if err != nil {
+		return cov
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, domain, netText string
+		if rows.Scan(&kind, &domain, &netText) != nil {
+			continue
+		}
+		switch kind {
+		case "ip", "cidr":
+			if _, n, e := net.ParseCIDR(netText); e == nil {
+				cov.companyNets = append(cov.companyNets, n)
+			}
+		case "domain":
+			if d := DomainKey(domain); d != "" {
+				cov.companyDomains = append(cov.companyDomains, d)
+			}
+		}
+	}
+	return cov
+}
+
+// taskCompanyIDs 返回与任务关联的企业：已批准的 company 范围行，以及任务资产
+// 上已登记的 company_id（资产能挂到任务，说明它已在批准范围内）。
+func (s *AssetStore) taskCompanyIDs(taskID int64) []int64 {
+	rows, err := s.db.Query(`SELECT DISTINCT company_id FROM (
+  SELECT company_id FROM task_scope
+   WHERE task_id=$1 AND kind='company' AND state='approved' AND company_id IS NOT NULL
+  UNION
+  SELECT company_id FROM assets
+   WHERE $1 = ANY(task_ids) AND company_id IS NOT NULL
+) x`, taskID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// coversDomain reports whether host is the approved domain or one of its
+// subdomains. Evidence names the approved row so the audit trail says why.
+func (c scopeCoverage) coversDomain(host string) (bool, string) {
+	for _, d := range c.domains {
+		if host == d || strings.HasSuffix(host, "."+d) {
+			return true, "任务已批准范围 " + d
+		}
+	}
+	for _, d := range c.companyDomains {
+		if host == d || strings.HasSuffix(host, "."+d) {
+			return true, "企业已批准范围 " + d
+		}
+	}
+	return false, ""
+}
+
+// coversNet reports whether candidate is equal to or a subnet of an approved
+// network. A broader candidate (e.g. /16 over an approved /24) is NOT covered.
+func (c scopeCoverage) coversNet(candidate *net.IPNet) (bool, string) {
+	ones, _ := candidate.Mask.Size()
+	for _, n := range c.nets {
+		if a, _ := n.Mask.Size(); ones >= a && n.Contains(candidate.IP) {
+			return true, "任务已批准网段 " + n.String()
+		}
+	}
+	for _, n := range c.companyNets {
+		if a, _ := n.Mask.Size(); ones >= a && n.Contains(candidate.IP) {
+			return true, "企业已批准网段 " + n.String()
+		}
+	}
+	return false, ""
+}
+
+// ownedAssetDomainEvidence 查「企业资产已登记」的强归属证据：候选域名等于某个
+// 企业资产的 domain/root_domain，或落在其 root_domain 之下。
+func (s *AssetStore) ownedAssetDomainEvidence(companyIDs []int64, host string) (bool, string) {
+	if len(companyIDs) == 0 || host == "" {
+		return false, ""
+	}
+	var hit bool
+	err := s.db.QueryRow(`SELECT EXISTS(
+  SELECT 1 FROM assets
+  WHERE company_id = ANY($1::bigint[])
+    AND (lower(COALESCE(domain,''))=$2
+      OR lower(COALESCE(root_domain,''))=$2
+      OR $2 LIKE '%.'||lower(COALESCE(root_domain,'')))
+)`, companyIDs, host).Scan(&hit)
+	if err != nil || !hit {
+		return false, ""
+	}
+	return true, "企业资产已登记域名 " + host
+}
+
+// ownedAssetIPEvidence 只认单主机 IP 且与企业已登记资产完全一致；候选网段不靠
+// 单条资产 IP 推断覆盖。
+func (s *AssetStore) ownedAssetIPEvidence(companyIDs []int64, n *net.IPNet) (bool, string) {
+	if len(companyIDs) == 0 || n == nil {
+		return false, ""
+	}
+	ones, bits := n.Mask.Size()
+	if ones != bits {
+		return false, ""
+	}
+	ip := n.IP.String()
+	var hit bool
+	err := s.db.QueryRow(`SELECT EXISTS(
+  SELECT 1 FROM assets WHERE company_id = ANY($1::bigint[]) AND COALESCE(ip,'')=$2
+)`, companyIDs, ip).Scan(&hit)
+	if err != nil || !hit {
+		return false, ""
+	}
+	return true, "企业资产已登记 IP " + ip
+}
+
+// scopeCandidateCovered 判断一条候选范围是否已被已批准的归属证据覆盖。
+// company / icp / keyword 属于宽授权或非主机口径，covered 模式下保持 pending，
+// 只有 all 模式才自动批准。
+func (s *AssetStore) scopeCandidateCovered(cov scopeCoverage, cand TaskScope) (bool, string) {
+	switch cand.Kind {
+	case "root_domain", "subdomain", "domain":
+		host := DomainKey(cand.Domain)
+		if host == "" {
+			host = DomainKey(cand.Value)
+		}
+		if host == "" || net.ParseIP(host) != nil || IsAutoScopeInfraHost(host) {
+			return false, ""
+		}
+		if covered, evidence := cov.coversDomain(host); covered {
+			return true, evidence
+		}
+		return s.ownedAssetDomainEvidence(cov.companyIDs, host)
+	case "ip", "cidr":
+		netText := strings.TrimSpace(cand.Net)
+		if netText == "" {
+			netText = strings.TrimSpace(cand.Value)
+		}
+		_, n, err := net.ParseCIDR(netText)
+		if err != nil {
+			return false, ""
+		}
+		if covered, evidence := cov.coversNet(n); covered {
+			return true, evidence
+		}
+		return s.ownedAssetIPEvidence(cov.companyIDs, n)
+	}
+	return false, ""
+}
+
+
 type TaskScope struct {
 	ID        int64  `json:"id"`
 	TaskID    int64  `json:"task_id"`
@@ -266,6 +528,16 @@ func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source str
 	default:
 		return ts, fmt.Errorf("不支持的 kind: %s（company/root_domain/subdomain/ip/cidr/icp/keyword）", kind)
 	}
+	// agent 申请在写入前先按策略判定：covered 命中已批准归属才自动批准，
+	// all 全量放行；其余仍走 pending 审批。审计说明追加在原 reason 之后。
+	if source == "agent" {
+		if ok, note := s.autoApproveDecision(taskID, ts, source); ok {
+			ts.State = StateScopeApproved
+			ts.Reason = appendScopeNote(ts.Reason, note)
+		}
+		// 同一任务的存量 pending 行也按当前策略收口（策略调宽后无需逐条点击）。
+		_, _ = s.reconcileAutoApprovableScopes(taskID)
+	}
 	if err := s.upsertTaskScope(ts); err != nil {
 		return ts, err
 	}
@@ -276,20 +548,32 @@ func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source str
 		if existingReason != "" {
 			ts.Reason = existingReason
 		}
-		// 自动发现只算 coverage：agent 显式申请同一条范围时，把它升级到 pending
-		// 进入审批队列，否则申请会被 ON CONFLICT 静默吞掉。
+		// 自动发现只算 coverage：显式申请同一条范围时升级它，否则申请会被
+		// ON CONFLICT 静默吞掉。升级后的状态必须重新按当前策略判定，否则
+		// covered/all 的自动批准会在这一步被无条件改回 pending（agent 先
+		// insert_assets 再 add_task_scope 的常见路径）。
 		if state == StateScopeCoverage {
+			nextState := StateScopePending
+			extra := ""
+			if ok, note := s.autoApproveDecision(taskID, ts, source); ok {
+				nextState = StateScopeApproved
+				extra = "\n" + note
+			} else if source != "agent" {
+				// 运营者在界面上显式添加：本来就是批准动作，不再要求二次审批。
+				nextState = StateScopeApproved
+			}
 			note := "\n[申请] " + strings.TrimSpace(reason)
-			q := `UPDATE task_scope SET state='pending', reason=COALESCE(reason,'')||$2
+			q := `UPDATE task_scope SET state=$3, reason=COALESCE(reason,'')||$2||$4
 WHERE id=$1 AND state='coverage'`
 			var uerr error
 			if s.tx != nil {
-				_, uerr = s.tx.Exec(q, id, note)
+				_, uerr = s.tx.Exec(q, id, note, nextState, extra)
 			} else {
-				_, uerr = s.db.Exec(q, id, note)
+				_, uerr = s.db.Exec(q, id, note, nextState, extra)
 			}
 			if uerr == nil {
-				ts.State = StateScopePending
+				ts.State = nextState
+				ts.Reason = strings.TrimSpace(ts.Reason + note + extra)
 			}
 		}
 	}
@@ -356,6 +640,80 @@ func (s *AssetStore) TaskScopeExists(taskID, scopeID int64) (bool, error) {
 	var ok bool
 	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM task_scope WHERE id=$1 AND task_id=$2)`, scopeID, taskID).Scan(&ok)
 	return ok, err
+}
+
+// ReconcileAutoApprovableScopes 按当前 scope_auto_approve 策略把任务里可自动批准
+// （all 模式下为全部）的 pending 行改为 approved，返回处理条数。策略 off 时为 0。
+// 供任务范围列表、任务启动与工具写入时调用：策略调宽后存量 pending 无需逐条点击。
+func (s *AssetStore) ReconcileAutoApprovableScopes(taskID int64) (int, error) {
+	if taskID <= 0 {
+		return 0, nil
+	}
+	return s.reconcileAutoApprovableScopes(taskID)
+}
+
+func (s *AssetStore) reconcileAutoApprovableScopes(taskID int64) (int, error) {
+	mode := s.scopeAutoApproveMode()
+	if mode == ScopeAutoApproveOff {
+		return 0, nil
+	}
+	rows, err := s.db.Query(`SELECT id, kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,'')
+FROM task_scope WHERE task_id=$1 AND state='pending' ORDER BY id`, taskID)
+	if err != nil {
+		return 0, err
+	}
+	type pendingScope struct {
+		id   int64
+		cand TaskScope
+	}
+	var list []pendingScope
+	for rows.Next() {
+		var p pendingScope
+		if rows.Scan(&p.id, &p.cand.Kind, &p.cand.Domain, &p.cand.Net, &p.cand.Value) == nil {
+			list = append(list, p)
+		}
+	}
+	rows.Close()
+	if len(list) == 0 {
+		return 0, nil
+	}
+	var cov scopeCoverage
+	if mode == ScopeAutoApproveCovered {
+		cov = s.loadScopeCoverage(taskID)
+	}
+	approved := 0
+	var firstErr error
+	for _, p := range list {
+		evidence := "scope_auto_approve=all（全量放行）"
+		if mode == ScopeAutoApproveCovered {
+			var ok bool
+			if ok, evidence = s.scopeCandidateCovered(cov, p.cand); !ok {
+				continue
+			}
+		} else if IsAutoScopeInfraHost(p.cand.Domain) {
+			// all 模式也不收编公共基础设施域（见 autoScopeInfra 注释）。
+			continue
+		}
+		q := `UPDATE task_scope SET state='approved',
+reason=COALESCE(reason,'')||$2
+WHERE id=$1 AND state='pending'`
+		var res sql.Result
+		if s.tx != nil {
+			res, err = s.tx.Exec(q, p.id, "\n"+evidence)
+		} else {
+			res, err = s.db.Exec(q, p.id, "\n"+evidence)
+		}
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			approved++
+		}
+	}
+	return approved, firstErr
 }
 
 func (s *AssetStore) getTaskScopeByID(taskID, scopeID int64) (TaskScope, error) {
@@ -890,6 +1248,25 @@ var autoScopeInfra = []string{
 	"microsoft.com", "windows.net", "amazonaws.com", "cloudfront.net",
 	"aliyuncs.com", "alicdn.com", "bdstatic.com", "qhimg.com", "gtimg.com",
 	"byteimg.com", "volccdn.com", "tencent-cloud.com", "huaweicloud.com",
+	// 代理出口校验/回显类服务：常出现在任务目标的「检查出口 IP」示例里，不是目标。
+	"ifconfig.me", "ifconfig.co", "ipinfo.io", "ip.sb", "ipapi.co", "ip-api.com",
+}
+
+// IsAutoScopeInfraHost reports whether host falls under a public-infrastructure
+// root domain that must never be auto-approved into a task's scope (auto-scope
+// hook 与 scope_auto_approve 共用这份黑名单)。
+func IsAutoScopeInfraHost(host string) bool {
+	host = DomainKey(host)
+	if host == "" {
+		return false
+	}
+	root, _ := RootDomain(host)
+	for _, bad := range autoScopeInfra {
+		if root == bad || strings.HasSuffix(root, "."+bad) || strings.HasSuffix(host, "."+bad) {
+			return true
+		}
+	}
+	return false
 }
 
 type scopeBaseline struct {

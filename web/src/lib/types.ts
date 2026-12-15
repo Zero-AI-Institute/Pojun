@@ -1307,9 +1307,16 @@ export interface Settings {
   web_search_backend: string; // "ddgs" | "brave-free" | "tavily" | "deepseek"
   brave_key_set: boolean;
   tavily_key_set: boolean;
+  // DeepSeek 独立搜索凭据：base_url 明文回显（空=回退激活 LLM 配置）；key 只回显是否已设。
+  web_search_base_url?: string;
+  // scope_auto_approve：Agent 申请范围的自动批准口径（off/covered/all，默认 all）。
+  scope_auto_approve?: string;
+  web_search_api_key_set?: boolean;
+  web_search_model?: string; // 兼容保留：原生搜索接口不使用模型
   // write-only: only sent on PUT to store/clear the key.
   brave_search_api_key?: string;
   tavily_search_api_key?: string;
+  web_search_api_key?: string; // DeepSeek 独立搜索 Key；PUT 写入/清除（GET 不回显）
   // 独立出口代理(http/https/socks5)，用于访问搜索端点；与记录流量的 MITM 代理无关。空=直连。
   web_search_proxy?: string;
   // 全局出口代理(http/https/socks5，可带 user:pass)，所有目标流量走它。开启流量捕获时作为

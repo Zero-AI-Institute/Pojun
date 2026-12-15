@@ -38,18 +38,18 @@ import (
 // independent of the traffic-recording MITM proxy — set it when the search endpoint
 // is only reachable via a VPN/SOCKS proxy. Empty = direct.
 //
-// 注意 deepseek 后端与其它三个的性质不同：DeepSeek 没有可直接调用的搜索接口，
-// 搜索只存在于其 Anthropic 兼容 messages 接口内部(web_search_20250305 server
-// tool)，因此每次搜索会消耗一次模型调用，且搜索请求由 DeepSeek 服务端发出——
-// 不经过本机 Proxy，也不会进流量留痕。
+// 注意 deepseek 后端与其它三个的性质不同：直连 DeepSeek 官方搜索接口
+// POST {base}/v1/tools/search（Bearer 鉴权，body {query,count,need_content}），
+// 按成功请求计费（每 1000 次 5 元），不消耗模型推理；query 原样下发，
+// site:/lang:/after: 等官方搜索语法全部可用。
 type WebSearchOpts struct {
 	Enabled   bool
 	Backend   string
 	BraveKey  string
 	TavilyKey string
 	Proxy     string
-	// DeepSeek* 来自当前激活的 LLM 配置(仅 anthropic 格式的 DeepSeek 官方端点)，
-	// 不单独配置，随 LLM 配置切换而变。
+	// DeepSeek* 优先来自独立保存的搜索凭据(web_search_base_url/api_key)，
+	// 缺失时才回退激活的 LLM 配置（仅限官方 https 端点，key 走 Bearer）。
 	DeepSeekBaseURL string
 	DeepSeekAPIKey  string
 	DeepSeekModel   string

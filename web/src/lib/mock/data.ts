@@ -3602,6 +3602,23 @@ export const mcpServers: MCPServer[] = [
     tool_count: 3,
   },
   {
+    id: 9,
+    name: "fofa",
+    transport: "stdio",
+    url: "",
+    args: ["--directory", "mcp-servers/fofa", "run", "python", "fofa.py"],
+    env: {
+      FOFA_BASE_URL: "https://relay.example.com/api/v1/",
+      FOFA_KEYS: "demo-key-1111\ndemo-key-2222",
+    },
+    enabled: true,
+    tools: ["get_alerts", "search_prompt"],
+    last_check_at: T("2026-08-02T09:12:00Z"),
+    last_ok: true,
+    last_latency_ms: 143,
+    tool_count: 2,
+  },
+  {
     id: 2,
     name: "playwright",
     transport: "stdio",

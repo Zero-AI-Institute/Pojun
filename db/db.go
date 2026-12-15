@@ -96,7 +96,16 @@ func DSN() (dsn, source string, err error) {
 
 // DB wraps the shared *sql.DB. PG handles its own connection pool + concurrency
 // (MVCC), so unlike the old SQLite store there is no process-wide write mutex.
-type DB struct{ *sql.DB }
+type DB struct {
+	*sql.DB
+	// scopeAutoApprove 是 scope_auto_approve 策略的运行时 provider（off/covered/all）。
+	// nil = off（S1 人工审批）。经 SetScopeAutoApprove 注入，Assets() 派生的
+	// AssetStore 一并继承（Assets 每次返回新实例，字段放 DB 层才能全局生效）。
+	scopeAutoApprove func() string
+}
+
+// SetScopeAutoApprove 注入策略 provider；server 启动时调用一次。
+func (d *DB) SetScopeAutoApprove(fn func() string) { d.scopeAutoApprove = fn }
 
 // ensureDatabase connects to the postgres system database and creates the target
 // database if it does not exist. dsn must be a postgres:// URL.
@@ -153,7 +162,7 @@ func Open(dsn string) (*DB, error) {
 		sqlDB.Close()
 		return nil, fmt.Errorf("ping postgres (%s): %w", config.Redact(dsn), err)
 	}
-	d := &DB{sqlDB}
+	d := &DB{DB: sqlDB}
 	// pgx runs multi-statement Exec via the simple protocol when there are no args.
 	// Keep the dedicated lock connection checked out until both DDL and seeding
 	// finish so concurrent application instances cannot initialize out of order.
@@ -188,7 +197,7 @@ func OpenReadOnly(dsn string) (*DB, error) {
 		sqlDB.Close()
 		return nil, fmt.Errorf("ping postgres (%s): %w", config.Redact(dsn), err)
 	}
-	return &DB{sqlDB}, nil
+	return &DB{DB: sqlDB}, nil
 }
 
 // builtinAgent describes one of the fixed agents and its prompt-variable catalog.

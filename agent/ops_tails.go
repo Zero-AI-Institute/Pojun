@@ -29,6 +29,10 @@ var scannerFirstGuidance = `
   ` + "`ffuf -u <base>/FUZZ -w /opt/SecLists/Discovery/Web-Content/raft-small-directories.txt -t 10 -rate 30 -timeout 10 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -mc 200,204,301,302,401,403 -o ffuf.json -of json`" + `
   全量字典改 ` + "`job_start`" + ` 后台跑（raft-medium/-large 按 -rate 30 换算预计时长，超 90 秒就不要前台）。
   （或 ` + "`gobuster dir -u <base> -w 同字典 -t 10 --delay 200ms --randomized -a \"" + DefaultTargetUserAgent + "\"`" + `——` + "`--randomized`" + ` 打乱字典顺序，防固定序列行为指纹）。重点是 401/403 与非常规 200——后台/接口常在这里。
+  高价值路径优先手测：` + "`/swagger`" + `、` + "`/swagger-ui`" + `、` + "`/v2/api-docs`" + `、` + "`/openapi.json`" + `、
+  ` + "`/actuator`" + `、` + "`/debug`" + `、` + "`/.git/HEAD`" + `、` + "`/backup.zip`" + `、` + "`/api-docs`" + `。
+  命中即用 api_contract 解析接口清单深挖，不要只当目录条目。
+  Windows/自定义安装没有 /opt/SecLists 时，先用 ` + "`find / -name common.txt`" + ` 或平台自带字典定位，不要因为路径不存在就跳过目录发现。
 - **组件/已知 CVE**：先 ` + "`search_vulns`" + ` 拿到组件对应 CVE，再
   ` + "`nuclei -u <url> -severity critical,high -rate-limit 30 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -jsonl -o out.jsonl ${EGRESS_PROXY:+-proxy \"$EGRESS_PROXY\"}`" + `
   （或直接用 scan_with_nuclei 组命令，它会按平台出口自动带 -proxy，不要重复加）。

@@ -399,8 +399,15 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			}
 			return a.TaskTimeoutWrapupMaxTurns, true
 		}
+		// scope_auto_approve 策略注入（默认 all；POJUN_SCOPE_AUTO_APPROVE/设置页可覆盖）。
+		m.pg.SetScopeAutoApprove(func() string { return scopeAutoApproveFromPG(m.pg) })
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools)        // 可见 skills/MCP + 流量/编排 host 工具装配进 agent 工具集
 		agent.SetCweSkillIndex(BuildCweSkillIndex(s.skillDir)) // CWE→方法论 skill 联动（漏洞情报工具输出 related_skills）
+		// 只放二进制、漏带 skills/ 是常见部署错误（内部版 v0.12.50 同款）：技能库会
+		// 静默为空，Agent 看不到内置方法论。明确提示一次便于运维发现（不阻断启动）。
+		if ents, rerr := os.ReadDir(s.skillDir); rerr == nil && len(ents) == 0 {
+			log.Printf("[skills] 技能目录为空（%s）：发布包需要带 skills/，或用 POJUN_SKILL_DIR 指定；否则内置技能不可见", s.skillDir)
+		}
 		// 知识库：检索/采纳工具共享同一 store；内容包按 id+version 幂等播种。
 		// 单个包损坏只记日志、不阻断启动（skills 目录可由用户自行扩展）。
 		agent.SetKBStore(m.pg.KB())
@@ -1382,6 +1389,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/mcp/{id}", s.pgDeleteMCP)
 	mux.HandleFunc("GET /api/mcp/{id}/tools", s.pgMCPTools)
 	mux.HandleFunc("POST /api/mcp/{id}/refresh", s.pgRefreshMCP)
+	// FOFA 连接测试（issue 式易用性：MCP 抽屉 FOFA 卡一键探测主号/备用 key）。
+	mux.HandleFunc("POST /api/mcp/fofa/test", s.testFOFAConfig)
 	// 资产同步 — ScopeSentry 数据源
 	mux.HandleFunc("GET /api/sync/scopesentry/status", s.syncSSStatus)
 	mux.HandleFunc("POST /api/sync/scopesentry/datasource", s.syncSSDatasource)
@@ -4205,6 +4214,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) settingsPayload() map[string]any {
 	on, backend, braveKey, tavilyKey, proxy := s.m.WebSearch()
+	dsBaseURL, dsAPIKey, dsModel := s.m.WebSearchIndependent()
 	pyStored, _, _ := s.m.pg.GetSetting(settingPythonInterp)
 	concOn, concLimit := s.m.ConcurrencyLimit()
 	if concLimit == 0 {
@@ -4230,13 +4240,17 @@ func (s *Server) settingsPayload() map[string]any {
 		"storage_llm_keep_days":         s.llmKeepDays(),
 		"storage_llm_max_rows":          s.llmMaxRows(),
 		"agent_traffic_binding":         s.m.pg.GetBool(settingAgentTrafficBinding, false),
+		"scope_auto_approve":            scopeAutoApproveFromPG(s.m.PG()),
 		"llm_record":                    s.m.LLMRecordEnabled(),
 		"llm_record_body_mode":          s.m.LLMRecordBodyMode(),
 		"web_search_enabled":            on,
 		"web_search_backend":            backend,
 		"brave_key_set":                 strings.TrimSpace(braveKey) != "",
 		"tavily_key_set":                strings.TrimSpace(tavilyKey) != "",
-		"web_search_proxy":              proxy,                                                     // 独立出口代理(http/https/socks5)，空=直连
+		"web_search_base_url":           dsBaseURL, // DeepSeek 独立搜索 base_url；空=回退激活 LLM 配置
+		"web_search_api_key_set":        strings.TrimSpace(dsAPIKey) != "",
+		"web_search_model":              dsModel, // 兼容保留：原生搜索接口不使用模型，忽略
+		"web_search_proxy":              proxy,  // 独立出口代理(http/https/socks5)，空=直连
 		"global_proxy":                  s.m.GlobalProxy(),                                         // 全局出口代理(http/https/socks5)，所有目标流量走它，空=直连
 		"artifact_max_count":            func() int { c, _ := s.m.pg.ArtifactQuota(); return c }(), // #45/#50 证据附件限额（生效值）
 		"artifact_max_bytes":            func() int64 { _, b := s.m.pg.ArtifactQuota(); return b }(),
@@ -4367,7 +4381,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		WebSearchBackend *string `json:"web_search_backend"`
 		BraveKey         *string `json:"brave_search_api_key"`
 		TavilyKey        *string `json:"tavily_search_api_key"`
-		WebSearchProxy   *string `json:"web_search_proxy"`   // 独立出口代理(http/https/socks5)；null=不改，""=清空
+		WebSearchBaseURL *string `json:"web_search_base_url"` // DeepSeek 独立搜索 base_url；null=不改，""=回退激活配置
+		WebSearchAPIKey  *string `json:"web_search_api_key"`  // DeepSeek 独立搜索 Key；null=不改，""=清除
+		WebSearchModel   *string `json:"web_search_model"`    // 兼容保留：原生搜索接口不使用模型，忽略
+		WebSearchProxy   *string `json:"web_search_proxy"`    // 独立出口代理(http/https/socks5)；null=不改，""=清空
 		GlobalProxy      *string `json:"global_proxy"`       // 全局出口代理(http/https/socks5)；null=不改，""=清空(直连)
 		InstallProxy     *string `json:"install_proxy"`      // 装机代理：null=不改，""=清空设置。不触发 agent 重建
 		UpdateProxy      *string `json:"update_proxy"`       // 更新专用代理；null=不改，""=清除并继承环境变量/装机/全局代理
@@ -4409,6 +4426,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		ArtifactMaxBytes *int64 `json:"artifact_max_bytes"`
 		// 授权边界守卫与跨任务去重（v0.4.63）。
 		ScopeWriteGuard      *bool `json:"scope_write_guard"`
+		ScopeAutoApprove     *string `json:"scope_auto_approve"` // off/covered/all：Agent 申请范围自动批准口径
 		ScopeInheritWrites   *bool `json:"scope_inherit_writes"`
 		NotifyCrossTaskDedup *bool `json:"notify_cross_task_dedup"`
 		// 纵深缺口提醒（v0.4.63）。
@@ -4728,6 +4746,17 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.ScopeAutoApprove != nil {
+		v := normalizeScopeAutoApprove(*req.ScopeAutoApprove)
+		if err := s.m.pg.SetSetting("scope_auto_approve", v); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		// 策略调宽（covered/all）后把存量 pending 按新策略收口一次，无需逐条点击。
+		if v != "off" {
+			go s.reconcileAllTaskScopes()
+		}
+	}
 	if req.ScopeInheritWrites != nil {
 		if err := s.m.pg.SetBool("scope_inherit_writes", *req.ScopeInheritWrites); err != nil {
 			writeErr(w, 500, err.Error())
@@ -5002,7 +5031,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		// 缓存已在 saveUpdateMirrors 里失效；不动 agent（与目标流量无关）。
 	}
-	if req.WebSearchEnabled != nil || req.WebSearchBackend != nil || req.BraveKey != nil || req.TavilyKey != nil || req.WebSearchProxy != nil {
+	if req.WebSearchEnabled != nil || req.WebSearchBackend != nil || req.BraveKey != nil || req.TavilyKey != nil || req.WebSearchProxy != nil ||
+		req.WebSearchBaseURL != nil || req.WebSearchAPIKey != nil || req.WebSearchModel != nil {
 		// Fill unspecified fields from current state so a partial PUT doesn't reset them.
 		on, backend, _, _, _ := s.m.WebSearch()
 		if req.WebSearchEnabled != nil {
@@ -5011,7 +5041,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		if req.WebSearchBackend != nil {
 			backend = *req.WebSearchBackend
 		}
-		if err := s.m.SetWebSearch(on, backend, req.BraveKey, req.TavilyKey, req.WebSearchProxy); err != nil {
+		if err := s.m.SetWebSearch(on, backend, req.BraveKey, req.TavilyKey, req.WebSearchProxy, req.WebSearchBaseURL, req.WebSearchAPIKey, req.WebSearchModel); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -5043,6 +5073,9 @@ func (s *Server) testWebSearch(w http.ResponseWriter, r *http.Request) {
 		Proxy     string `json:"web_search_proxy"`
 		BraveKey  string `json:"brave_search_api_key"`
 		TavilyKey string `json:"tavily_search_api_key"`
+		BaseURL   string `json:"web_search_base_url"`
+		APIKey    string `json:"web_search_api_key"`
+		Model     string `json:"web_search_model"` // 兼容保留，忽略
 	}
 	// Empty body is fine — fall back entirely to the saved config below.
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
@@ -5068,15 +5101,24 @@ func (s *Server) testWebSearch(w http.ResponseWriter, r *http.Request) {
 	cfg := actool.WebSearchConfig{Backend: backend, BraveAPIKey: braveKey, TavilyAPIKey: tavilyKey, Proxy: proxy}
 	// Hard cap so a slow/blocked proxy can't hang the request.
 	wall := 30 * time.Second
-	// deepseek 的凭据不在表单里，来自当前激活的 LLM 配置；同时它每次搜索都跑一次
-	// 模型推理，30s 的通用上限偏紧，单独放宽。这里不预判配置能不能用——测这一下
-	// 本来就是给用户自己确认的手段，真跑不通时下面的报错比预判更有信息量。
+	// deepseek 的凭据同样可以来自表单（未填写的部分回退到独立配置 / 激活配置）。
+	// 原生搜索接口可能做页面摘要抽取，30s 偏紧，单独放宽到 60s。这里不预判配置
+	// 能不能用——测这一下本来就是给用户自己确认的手段，真跑不通时下面的报错比
+	// 预判更有信息量。
 	probeQuery := "test"
 	if strings.TrimSpace(backend) == deepSeekWebSearchBackend {
-		cfg.DeepSeekBaseURL, cfg.DeepSeekAPIKey, cfg.DeepSeekModel = s.m.deepSeekSearchCreds()
-		wall = 120 * time.Second
-		// 搜索词由 DeepSeek 端的模型自行决定，"test" 太空泛会让它跳过搜索直接作答。
-		probeQuery = "DeepSeek company official website"
+		cfg.DeepSeekBaseURL, cfg.DeepSeekAPIKey, _ = s.m.deepSeekSearchCreds()
+		if v := strings.TrimSpace(req.BaseURL); v != "" {
+			cfg.DeepSeekBaseURL = v
+		}
+		if v := strings.TrimSpace(req.APIKey); v != "" {
+			cfg.DeepSeekAPIKey = v
+		}
+		if strings.TrimSpace(cfg.DeepSeekAPIKey) != "" && !deepSeekBaseUsable(cfg.DeepSeekBaseURL) {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": "DeepSeek Base URL 无效：官方域名必须使用 https", "backend": backend})
+			return
+		}
+		wall = 60 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), wall)
 	defer cancel()
@@ -5493,5 +5535,66 @@ func (s *Server) pruneNotificationHistory() {
 		case <-t.C:
 			run()
 		}
+	}
+}
+
+// normalizeScopeAutoApprove 把设置值归一成 off/covered/all（未知按 covered）。
+func normalizeScopeAutoApprove(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "off", "none", "false":
+		return "off"
+	case "all", "always", "true", "on":
+		return "all"
+	default:
+		return "covered"
+	}
+}
+
+// scopeAutoApproveFromPG 读取自动批准策略；公开版缺省 all（与内部版一致：
+// Agent 申请即批准，危险范围校验仍生效，错的/过宽的可由 remove_task_scope 撤回）。
+// POJUN_SCOPE_AUTO_APPROVE 可覆盖数据库设置。
+func scopeAutoApproveFromPG(pg *db.DB) string {
+	if v := strings.TrimSpace(os.Getenv("POJUN_SCOPE_AUTO_APPROVE")); v != "" {
+		return normalizeScopeAutoApprove(v)
+	}
+	if pg == nil {
+		return "all"
+	}
+	v, ok, err := pg.GetSetting("scope_auto_approve")
+	if err != nil || !ok {
+		return "all"
+	}
+	return normalizeScopeAutoApprove(v)
+}
+
+// reconcileAllTaskScopes 把所有仍有 pending 范围的任务按当前策略收口一次。
+// 设置页改 scope_auto_approve 后异步调用；策略 off 时 db 层直接返回 0。
+func (s *Server) reconcileAllTaskScopes() {
+	if s.m == nil || s.m.pg == nil || s.m.pg.Assets() == nil {
+		return
+	}
+	rows, err := s.m.pg.Query(`SELECT DISTINCT task_id FROM task_scope WHERE state='pending'`)
+	if err != nil {
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	total := 0
+	for _, id := range ids {
+		n, rerr := s.m.pg.Assets().ReconcileAutoApprovableScopes(id)
+		if rerr != nil {
+			log.Printf("[scope] 任务 %d 自动批准失败: %v", id, rerr)
+			continue
+		}
+		total += n
+	}
+	if total > 0 {
+		log.Printf("[scope] 按当前策略自动批准 %d 条范围（共扫描 %d 个任务）", total, len(ids))
 	}
 }

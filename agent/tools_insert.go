@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"regexp"
 	"net/url"
 	"strconv"
 	"strings"
@@ -508,13 +509,114 @@ func (t *ToolSet) addCompanyScope() actool.CoreTool {
 // denominator and the task's authorization edge. Worker discoveries are auto-scoped
 // (precise host) by insertAssets; this tool is for DELIBERATELY WIDENING: pull a whole
 // root domain or whole company into scope, or add a specific subdomain / ip.
+var scopeDomainRe = regexp.MustCompile(`(?i)((?:[a-z0-9-]{1,63}[.])+[a-z]{2,24})`)
+
+// taskGoalText 从任务起点事实（origin fact）读取用户原始目标文本。
+func (t *ToolSet) taskGoalText() string {
+	if t.ts == nil {
+		return ""
+	}
+	id, err := t.ts.OriginFactID()
+	if err != nil || id <= 0 {
+		return ""
+	}
+	n, err := t.ts.GetNode(id)
+	if err != nil || n == nil {
+		return ""
+	}
+	var p map[string]any
+	if json.Unmarshal(n.Payload, &p) != nil {
+		return ""
+	}
+	s, _ := p["goal"].(string)
+	return s
+}
+
+// nearTypoOfGoal 判断 value 是否是 goal 中某个域名的近似拼写（编辑距离 ≤2 且
+// 不是逐字出现）。用于阻止 planner 把 exxample.com 这类幻觉写进授权范围/约束。
+func nearTypoOfGoal(value, goal string) (string, bool) {
+	v := strings.ToLower(strings.TrimSpace(value))
+	if v == "" || net.ParseIP(v) != nil {
+		return "", false
+	}
+	domains := scopeDomainRe.FindAllString(strings.ToLower(goal), -1)
+	for _, d := range domains {
+		if d == v {
+			return "", false
+		}
+	}
+	for _, d := range domains {
+		if levenshtein(v, d) <= 2 {
+			return d, true
+		}
+	}
+	return "", false
+}
+
+func levenshtein(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	cur := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = minInt(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(rb)]
+}
+
+func minInt(v ...int) int {
+	m := v[0]
+	for _, x := range v[1:] {
+		if x < m {
+			m = x
+		}
+	}
+	return m
+}
+
+func scopeRowLabel(row db.TaskScope) string {
+	switch strings.ToLower(row.Kind) {
+	case "company":
+		if strings.TrimSpace(row.CompanyName) != "" {
+			return row.CompanyName
+		}
+		if row.CompanyID != nil {
+			return strconv.FormatInt(*row.CompanyID, 10)
+		}
+	case "ip", "cidr":
+		if strings.TrimSpace(row.Net) != "" {
+			return strings.TrimSpace(row.Net)
+		}
+	case "root_domain", "subdomain":
+		if strings.TrimSpace(row.Domain) != "" {
+			return strings.TrimSpace(row.Domain)
+		}
+	}
+	if strings.TrimSpace(row.Value) != "" {
+		return strings.TrimSpace(row.Value)
+	}
+	return row.Domain
+}
+
 func (t *ToolSet) addTaskScope() actool.CoreTool {
 	return writeTool(
 		"add_task_scope",
 		"把测试范围加入【本任务】——这是本任务的授权边界，也是资产测试覆盖度的分母。\n"+
 			"kind 支持：company(整个公司名下资产) / root_domain(整个根域，含所有子域) / subdomain(单个精确子域) / ip / cidr / icp / keyword。\n"+
 			"说明：worker 逐个碰到的主机会被系统【自动】加进范围(精确子域)；本工具用于【主动扩大】——把整个根域/整个公司纳入，或补充指定某子域/IP。\n"+
-			"**S1 审批：Agent 提交的范围先进入 pending，批准前不会放行任何连接；返回 approval_pending。** 不要因为被拒/待批就改用 Bash 或其它工具绕过。\n"+
+			"审批按 scope_auto_approve 策略执行：默认 all（提交即 approved）；covered 只自动批准已被已批准范围覆盖的目标；off 则进入 pending，批准前不放行连接。返回里的 state 会说明结果，永远给 reason。\n"+
+			"加错/过宽时用 remove_task_scope 撤回自己添加的范围（source=agent）；运营者/导入/系统自动行不能删。\n"+
+			"不要因为被拒/待批就改用 Bash 或其它工具绕过。\n"+
 			"value：company 传公司名或 id(公司须已存在)；root_domain/subdomain 传域名；ip/cidr 传 IP 或网段；icp/keyword 传备案号或企业关键词。\n"+
 			"务必给 reason 说明依据(可审计)。多条用 entries 数组。",
 		obj(map[string]any{
@@ -546,9 +648,17 @@ func (t *ToolSet) addTaskScope() actool.CoreTool {
 			}
 			var added []map[string]any
 			pending := 0
+			autoApproved := 0
 			errs := map[string]string{}
+			goal := t.taskGoalText()
 			for i, e := range items {
 				kind := strings.TrimSpace(e.Kind)
+				if goal != "" && (kind == "root_domain" || kind == "subdomain") {
+					if g, bad := nearTypoOfGoal(e.Value, goal); bad {
+						errs[strconv.Itoa(i)] = fmt.Sprintf("疑似拼写变体 %q（任务目标中是 %q）：请核对任务目标的原始写法，确认无误后再登记；授权范围写错会造成越界/漏测。", e.Value, g)
+						continue
+					}
+				}
 				src := t.scopeSource
 				if src == "" {
 					src = "agent"
@@ -561,15 +671,160 @@ func (t *ToolSet) addTaskScope() actool.CoreTool {
 				added = append(added, map[string]any{"kind": ts.Kind, "domain": ts.Domain, "net": ts.Net, "value": ts.Value, "company_id": ts.CompanyID, "state": ts.State})
 				if ts.State == db.StateScopePending {
 					pending++
+				} else if src == "agent" && ts.State == db.StateScopeApproved {
+					autoApproved++
 				}
 			}
 			out := map[string]any{"added": added}
+			if autoApproved > 0 {
+				out["auto_approved"] = autoApproved
+			}
 			if len(errs) > 0 {
 				out["errors"] = errs
 			}
 			if pending > 0 {
 				out["approval_pending"] = pending
 				out["message"] = fmt.Sprintf("已提交 %d 条范围申请，等待运营者在任务页批准；批准前这些目标不会放行。先推进其它已批准范围，不要用其它工具绕过访问。", pending)
+			}
+			return jsonResult(out)
+		},
+	)
+}
+
+// listTaskScope returns the task's current scope rows so a planning agent can
+// see what it (or the operator) already added before adding/removing scope.
+func (t *ToolSet) listTaskScope() actool.CoreTool {
+	return readTool(
+		"list_task_scope",
+		"列出【本任务】当前的测试范围（授权边界 + 覆盖度分母）：kind/value/domain/net/state/source 与 id。\n"+
+			"source=agent 的行是本 Agent 通过 add_task_scope 添加的，可用 remove_task_scope 移除；\n"+
+			"source=manual/import/auto 的行由运营者、导入或系统自动登记，Agent 不能删除。",
+		obj(map[string]any{}),
+		func(_ context.Context, _ json.RawMessage) (actool.Result, error) {
+			if t.as == nil {
+				return actool.Errorf("list_task_scope 未启用: AssetStore 未初始化"), nil
+			}
+			if t.taskID <= 0 {
+				return actool.Errorf("list_task_scope 需要任务上下文(当前无 task)"), nil
+			}
+			rows, err := t.as.ListTaskScope(t.taskID)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			out := make([]map[string]any, 0, len(rows))
+			for _, ts := range rows {
+				out = append(out, map[string]any{
+					"id": ts.ID, "kind": ts.Kind, "value": scopeRowLabel(ts), "domain": ts.Domain,
+					"net": ts.Net, "company_id": ts.CompanyID, "company_name": ts.CompanyName,
+					"state": ts.State, "source": ts.Source, "removable": ts.Source == "agent",
+					"reason": ts.Reason,
+				})
+			}
+			return jsonResult(map[string]any{"scopes": out, "total": len(out)})
+		},
+	)
+}
+
+// removeTaskScope lets the planning agent take back a scope it added itself
+// (wrong target, over-broad root domain, typo). Operator/imported/auto rows are
+// never removable here: the authorization edge must stay under human control.
+func (t *ToolSet) removeTaskScope() actool.CoreTool {
+	return writeTool(
+		"remove_task_scope",
+		"移除【本任务】里由 Agent 自己通过 add_task_scope 添加的范围（source=agent）。\n"+
+			"用于纠正错误/过宽/拼错的授权范围；**不能**删除运营者手填、导入或系统自动登记的 scope。\n"+
+			"参数：id（推荐，来自 list_task_scope）或 kind+value；批量用 entries；必须给 reason（审计）。\n"+
+			"移除范围会缩小授权边界与覆盖度分母；移除后该目标的新请求会被 [scope_blocked] 拒绝。",
+		obj(map[string]any{
+			"id":      intp("范围行 id（来自 list_task_scope）"),
+			"kind":    str("company / root_domain / subdomain / ip / cidr / icp / keyword"),
+			"value":   str("要移除的值"),
+			"entries": map[string]any{"type": "array", "description": "批量：[{kind, value}]", "items": map[string]any{"type": "object"}},
+			"reason":  str("移除依据（审计必填）"),
+		}),
+		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+			if t.as == nil {
+				return actool.Errorf("remove_task_scope 未启用: AssetStore 未初始化"), nil
+			}
+			if t.taskID <= 0 {
+				return actool.Errorf("remove_task_scope 需要任务上下文(当前无 task)"), nil
+			}
+			type entry struct {
+				Kind  string `json:"kind"`
+				Value string `json:"value"`
+			}
+			var a struct {
+				ID      int64   `json:"id"`
+				Kind    string  `json:"kind"`
+				Value   string  `json:"value"`
+				Entries []entry `json:"entries"`
+				Reason  string  `json:"reason"`
+			}
+			_ = json.Unmarshal(in, &a)
+			if strings.TrimSpace(a.Reason) == "" {
+				return actool.Errorf("remove_task_scope 必须给 reason（审计用）"), nil
+			}
+			rows, err := t.as.ListTaskScope(t.taskID)
+			if err != nil {
+				return actool.Errorf(fmt.Sprintf("读取范围失败: %v", err)), nil
+			}
+			var removed []map[string]any
+			var refused []string
+			remove := func(row db.TaskScope) {
+				if row.Source != "agent" {
+					refused = append(refused, fmt.Sprintf("%s %s（source=%s，仅 Agent 添加的范围可移除）", row.Kind, scopeRowLabel(row), row.Source))
+					return
+				}
+				ok, derr := t.as.DeleteTaskScope(t.taskID, row.ID)
+				if derr != nil {
+					refused = append(refused, fmt.Sprintf("%s %s 删除失败: %v", row.Kind, scopeRowLabel(row), derr))
+					return
+				}
+				if ok {
+					removed = append(removed, map[string]any{"id": row.ID, "kind": row.Kind, "value": scopeRowLabel(row)})
+				}
+			}
+			if a.ID > 0 {
+				found := false
+				for _, row := range rows {
+					if row.ID == a.ID {
+						found = true
+						remove(row)
+						break
+					}
+				}
+				if !found {
+					return actool.Errorf(fmt.Sprintf("范围行 %d 不存在（用 list_task_scope 查看当前 id）", a.ID)), nil
+				}
+			}
+			items := a.Entries
+			if len(items) == 0 && a.ID <= 0 && (strings.TrimSpace(a.Kind) != "" || strings.TrimSpace(a.Value) != "") {
+				items = []entry{{Kind: a.Kind, Value: a.Value}}
+			}
+			for _, e := range items {
+				k := strings.TrimSpace(e.Kind)
+				v := strings.TrimSpace(e.Value)
+				matched := false
+				for _, row := range rows {
+					if row.Source != "agent" || row.Kind != k {
+						continue
+					}
+					if scopeRowLabel(row) == v || row.Domain == v || row.Value == v || row.Net == v {
+						matched = true
+						remove(row)
+						break
+					}
+				}
+				if !matched {
+					refused = append(refused, fmt.Sprintf("%s %s：未找到自己添加的匹配范围（用 list_task_scope 查看）", k, v))
+				}
+			}
+			out := map[string]any{"removed": removed, "removed_count": len(removed)}
+			if len(refused) > 0 {
+				out["refused"] = refused
+			}
+			if len(removed) == 0 && len(refused) == 0 {
+				out["message"] = "没有匹配的范围被移除"
 			}
 			return jsonResult(out)
 		},
@@ -870,6 +1125,7 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		// audit_finding（v0.4.102）：独立只读复核 finding 证据，不依赖产出它的 worker。
 		t.auditFindingTool(),
 		t.addTaskScope(),
+		t.listTaskScope(), t.removeTaskScope(),
 		// list_untested_assets：按需查本任务范围内未测资产(类型+分页)，自行决定补测。
 		t.listUntestedAssets(),
 		// 出货前体检（v0.9.86）：planner/main 可用，worker 不给。

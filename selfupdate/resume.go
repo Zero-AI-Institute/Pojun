@@ -95,11 +95,15 @@ func downloadOnce(ctx context.Context, c *http.Client, rawURL, dst string, size 
 
 	// hop 处理 416 回退：服务器少数实现不接受 Range，本地清掉断点全量重下。
 	for hop := 0; ; hop++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		reqCtx, cerr := checkerForURL(ctx, rawURL)
+		if cerr != nil {
+			return "", false, cerr
+		}
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
 		if err != nil {
 			return "", false, err
 		}
-		if err := checkURLCtx(ctx, req.URL); err != nil {
+		if err := checkURLCtx(reqCtx, req.URL); err != nil {
 			return "", false, err
 		}
 		req.Header.Set("User-Agent", "pojun-selfupdate")

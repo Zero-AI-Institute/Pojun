@@ -33,6 +33,7 @@ func (s *Server) webuiHandler() http.Handler {
 		}
 		h := newWebuiHandler(root)
 		h.prefixFn = func() string { return s.webuiPrefixFor() }
+		h.localeFn = s.uiLocale
 		webuiHandlerCached = h
 	})
 	return webuiHandlerCached

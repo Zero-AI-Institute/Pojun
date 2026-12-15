@@ -17,7 +17,7 @@ import { useT } from "@/lib/i18n/i18n-provider";
 export function ConsoleRail() {
   const pathname = usePathname();
   const { domainLabel } = useNavLabels();
-  const { tf } = useT();
+  const { t, tf } = useT();
   const activeId = domainForPath(pathname).domain.id;
   const [workers, setWorkers] = React.useState<number | null>(null);
 
@@ -46,6 +46,10 @@ export function ConsoleRail() {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {/* 品牌图由模块导入（不在 public/，避免未鉴权可枚举的稳定 URL） */}
         <img src={logo.src} alt="" aria-hidden width={30} height={30} className="shrink-0" />
+        {/* 发行版角标：Logo 下方（内部版同位放「内部版」，公开版为「公开版」） */}
+        <span className="c-brand-tag" title={t("shell.edition")}>
+          {t("shell.edition")}
+        </span>
       </Link>
 
       <nav className="c-nav">

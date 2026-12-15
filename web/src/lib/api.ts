@@ -431,7 +431,8 @@ export const api = {
       payload,
     ),
   // 侧栏态势（S2）：低频轮询计数。
-  sidebarStatus: () => get<{ tasks_running: number; c2_online: number; proxy_usable: number }>("/sidebar-status"),  statusBar: () => get<StatusBar>("/system/statusbar"),
+  sidebarStatus: () => get<{ tasks_running: number; c2_online: number; proxy_usable: number }>("/sidebar-status"),
+  statusBar: () => get<StatusBar>("/system/statusbar"),
   egressStatus: () => get<EgressStatus>(`/egress/status`),
 
 
@@ -1184,6 +1185,8 @@ export const api = {
     web_search_proxy?: string;
     brave_search_api_key?: string;
     tavily_search_api_key?: string;
+    web_search_base_url?: string;
+    web_search_api_key?: string;
   }) => post<{ ok: boolean; error?: string; count?: number; backend?: string }>(`/settings/web-search/test`, patch),
 
   // ---- 漏洞 IM 推送 ----
@@ -1595,7 +1598,9 @@ export const api = {
     }),
 
   // 厂商知识层（v0.4.91）：预设清单 / 模型元数据推断 / 连通分诊 / 地址归一与探测
-  llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
+    testFofa: (body: { base_url?: string; email?: string; key?: string; keys?: string }) =>
+    post<{ ok: boolean; error?: string; count?: number; endpoint?: string; http_status?: number }>("/mcp/fofa/test", body),
+llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
   llmModelMeta: (model: string, format = "") =>
     get<LLMModelMeta>(
       `/llm/model-meta?model=${encodeURIComponent(model)}${format ? `&format=${encodeURIComponent(format)}` : ""}`,

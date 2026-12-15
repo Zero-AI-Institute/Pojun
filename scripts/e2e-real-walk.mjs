@@ -248,7 +248,8 @@ if (process.env.PROBE_404 === "1") {
 
   // ── 7. 汇总 ──
   console.log(`\n===== REAL WALK RESULT: ${passed} passed, ${failed} failed =====`);
-  const realErrors = consoleErrors.filter((e) => !/favicon|401|405|net::ERR_ABORTED/.test(e));
+  // 与路由级过滤（~175 行）同一口径：子资源 404 属噪音，真实 JS 异常必现
+  const realErrors = consoleErrors.filter((e) => !/favicon|net::ERR_ABORTED|Failed to load resource.*(404|401|405)/.test(e));
   console.log(`console errors: ${realErrors.length}`);
   realErrors.slice(0, 12).forEach((e) => console.error("  •", e));
   if (failures.length) {

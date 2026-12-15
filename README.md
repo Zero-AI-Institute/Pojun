@@ -11,7 +11,6 @@
 > 破军，北斗第七星，主杀伐、主变局。<br/>
 > 找到防线的破口，并把破口证明给你看。
 
-[![Release](https://img.shields.io/github/v/release/chu0119/Pojun?label=%E7%89%88%E6%9C%AC&color=red)](https://github.com/chu0119/Pojun/releases)
 [![CI](https://github.com/chu0119/Pojun/actions/workflows/ci.yml/badge.svg)](https://github.com/chu0119/Pojun/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white)
@@ -43,6 +42,11 @@
 ```bash
 curl -fsSL https://github.com/chu0119/Pojun/releases/latest/download/install.sh | sudo bash
 ```
+
+脚本首屏先选**界面语言**（中文 / English / Русский / 日本語 / 한국어，回车即默认），
+选完语言后安装全程按该语言交互，装出来的控制台直接就是所选语言；随后依次确认
+部署形态（二进制 / Docker）、出网代理（留空直连）、渗透工具链安装方式
+（全量 / 精简 / 暂不——精简与暂不可在「宿主环境」页随时补装）。
 
 **macOS 13+（Apple Silicon / Intel，一条命令，不需要 sudo）：**
 
@@ -91,7 +95,7 @@ docker compose up -d
 | | |
 |---|---|
 | **🚀 部署** | [快速开始](#快速开始) · [安装详解](#安装详解) · [配置速查](#配置速查) |
-| **🧭 先读** | [最近值得注意的更新](#-最近值得注意的更新) · [为什么是破军](#为什么是破军) · [60 秒看懂](#60-秒看懂) · [界面速览](#界面速览) |
+| **🧭 先读** | [为什么是破军](#为什么是破军) · [60 秒看懂](#60-秒看懂) · [界面速览](#界面速览) · [核心能力总览](#核心能力总览) |
 | **🧠 能力** | [核心能力总览](#核心能力总览) · [特色能力深潜](#特色能力深潜) · [能力深潜](#能力深潜) · [系统架构](#系统架构) |
 | **📱 专项** | [微信小程序](#13-微信小程序渗透包是入口后端才是主战场) · [APK/移动端](#14-移动端与二进制apk-只是入口之一) · [源码/JS/契约](#15-源码--前端--api-契约把看不见的接口挖出来) · [出口基础设施](#17-出口基础设施代理池clashssh-跳板c2) |
 | **⚖️ 差异** | [关键设计取舍](#关键设计取舍与不变量) · [与同类项目的差异](#与同类项目的差异) · [适用与不适用](#适用与不适用) |
@@ -100,19 +104,6 @@ docker compose up -d
 
 ---
 
-## 🆕 最近值得注意的更新
-
-| 更新 | 说明 |
-|---|---|
-| **界面五语化** | 中文 / English / Русский / 日本語 / 한국語：安装时选择、升级永不重置、设置页随时切换；全站徽章、表格、表单、错误信息随语言切换 |
-| **出口熔断与自愈** | 出口连续连接失败自动熔断、按 5→15→30→60→120 分钟退避自动恢复，恢复后自动续跑被暂停的任务——断网断电不再等于任务报废 |
-| **调度韧性** | 电价峰谷时段自动暂停/恢复、进程崩溃重启自动恢复、超时任务原地重启（图谱与发现零丢失） |
-| **规划可见性** | planner 每轮研判、超时、失败均在任务页内联可见，不再黑盒 |
-| **通知与保留** | 钉钉/企微/飞书/Telegram/Webhook 推送、失败重试、流量保留策略与保护集 fail-closed |
-
-> 内部版在此基础上还有一代差能力：**蜜罐反制执行沙箱、OPSEC 治理中枢、后渗透四域状态机、涉网黑灰产打击专项**——详见 [📌 内部版发行公告](https://github.com/chu0119/Pojun/issues/133)。
-
----
 
 ## 为什么是破军
 
@@ -164,7 +155,7 @@ docker compose up -d
 3. **多攻击面**：AI/LLM、云/K8s、Windows AD、MQTT/AMQP/Kafka 等 15 个协议库、无线/硬件、
    智能合约，不是只有 Web 扫描。
 4. **出口基础设施**：代理池 + Clash/mihomo + SSH 跳板 + C2 三形态 + 每任务出口回执。
-5. **可组装平台**：24 Skill / 13 MCP / 92 工具 / 5 Playbook / 自定义工具与 Agent，
+5. **可组装平台**：35 Skill / 13 MCP 预设 / 92 工具 / 16 Playbook / 自定义工具与 Agent，
    全部 UI 配置，下一次装配生效。
 6. **质量闭环**：目标闸门 + 证据分级 + 确定性回归 + 20 个评测场景 + OTel/命令/日志审计。
 
@@ -236,6 +227,18 @@ docker compose up -d
 | 系统配置：安全加固、通知保留、界面语言（五语）切换 | 登录：首装即选界面语言，五语开箱即用 |
 | :---: | :---: |
 | ![系统配置](screenshots/zh-CN/pojun-settings.png) | ![登录](screenshots/zh-CN/pojun-login.png) |
+
+| 对话与协同：任务问答、即席分析、多会话上下文引用 | 出口状态：录制代理/代理池/全局代理/直连形态与泄露判定 |
+| :---: | :---: |
+| ![对话](screenshots/zh-CN/pojun-chat.png) | ![出口状态](screenshots/zh-CN/pojun-egress.png) |
+
+| FOFA 连接配置：中转站端点、多 Key 轮换、一键测试连通 | 系统日志：引擎/服务事件流，审计与排障 |
+| :---: | :---: |
+| ![FOFA 配置](screenshots/zh-CN/pojun-mcp-fofa.png) | ![系统日志](screenshots/zh-CN/pojun-logs.png) |
+
+| 高级设置：约束注入/意图软预算/峰谷调度/压缩参数/实验功能按需开启 | 移动端：390 宽度下对话/任务/设置可用 |
+| :---: | :---: |
+| ![高级设置](screenshots/zh-CN/pojun-settings-advanced.png) | ![移动端](screenshots/zh-CN/pojun-mobile-chat.png) |
 
 ---
 
@@ -430,6 +433,10 @@ flowchart LR
 **多通道 LLM 池**：
 
 - 通道级熔断、故障转移、用量归因；免费限流通道也能跑完任务。
+- **DeepSeek 原生搜索接口**：`web_search` 的 deepseek 后端直连官方
+  `POST /v1/tools/search`——按成功请求计费（约每 1000 次 5 元），**不消耗模型
+  调用**；query 原样下发，`site:` / `lang:` / `after:` 等官方搜索语法全部可用；
+  支持独立搜索凭据，官方域名强制 https。
 - 按角色配模型：planner 强推理 / worker 中推理 / judge 便宜档；支持链路优先级、
   冷却时间、绑定回退。
 - 实测单项目 2,725M token、缓存命中率 93%——缓存不是「省一点」，而是长任务可
@@ -534,6 +541,21 @@ flowchart LR
 - 反注入边界：裁判输入刻意收窄（仅工具名+参数+工作目录），历史不进裁判视野；
 - **写回范围守卫**在数据层再兜一道：`record_fact` / `report_finding` 锚定非本任务
   自有范围的资产时直接拒绝（own / source / foreign 三分类，来源任务范围只读共享）。
+
+#### 8.6 Agent 自主审批：授权边界扩大不再卡人工（scope_auto_approve）
+
+Agent 在目标页面发现「同一个集团的新域名」时，用 `add_task_scope` 申请扩大范围。
+三档策略（设置页随时切换）：
+
+| 档位 | 行为 |
+|---|---|
+| **all**（默认） | 申请即 approved，Agent 自主推进不被审批卡住 |
+| **covered** | 只自动批准已被任务/企业已批准范围覆盖、或企业资产已登记的目标 |
+| **off** | 人工逐条审批（S1 原语义），任务页「测试范围」卡逐条批准/拒绝 |
+
+防失控设计：公共后缀、过宽网段（公网 ≥/16）、任务目标拼写变体（编辑距离 ≤2）的
+申请**一律拒绝**；公共基础设施域（GitHub/Cloudflare/回显服务等）永不收编；
+`remove_task_scope` 只能撤回 **Agent 自己添加**的范围，运营者/导入/系统自动行受保护。
 
 ### 9. 漏洞情报运营：按时间流，而不是静态知识库
 
@@ -644,7 +666,7 @@ pojun-maint bench compare --a run-a.json --b run-b.json --markdown diff.md
 | 无线 / 硬件 / 合约 | `wireless-hardware-attack`、`smart-contract-audit`、固件/硬件方法论 | 专项 finding 与证据附件 |
 | 资产测绘 | 资产图、企业 scope、FOFA MCP、ScopeSentry 同步、覆盖矩阵 | 资产真值库 → 规划 → 覆盖缺口 → 报告 |
 | 出口基础设施 | 代理池、Clash/mihomo 订阅、SSH 跳板、C2 三形态、出口回执 | 真实出口声明 → 录制/证据 → 交付 |
-| 可扩展性 | 24 Skill、13 MCP 预设、92 工具、5 Playbook、自定义 command/script/http/shell 工具 | 按任务装配 → 下一次运行生效 |
+| 可扩展性 | 35 Skill、13 MCP 预设、92 工具、16 Playbook、自定义 command/script/http/shell 工具 | 按任务装配 → 下一次运行生效 |
 | 质量与运营 | 目标闸门、证据分级、确定性回归、评测 harness、OTel、命令/日志审计 | 可验收、可复测、可排障 |
 
 > 大多数同类项目只覆盖其中 1–2 行，且停在「工具输出」；破军把每一行都接到
@@ -1073,7 +1095,7 @@ curl -fsSL .../install.sh | sudo bash -s -- --mode=docker
 
 ```bash
 git clone --depth 1 https://github.com/chu0119/Pojun.git pojun && cd pojun
-cp .env.example .env      # 至少改 POSTGRES_PASSWORD；POJUN_TAG 可钉到具体版本（如 v0.4.123）
+cp .env.example .env      # 至少改 POSTGRES_PASSWORD；POJUN_TAG 可钉到具体版本 tag（默认跟随最新发布）
 docker compose up -d      # → http://127.0.0.1:8787
 ```
 
@@ -1270,7 +1292,7 @@ HTTP-01 / TLS-ALPN-01，IP 证书 shortlived 自动续期）。
 
 ## 内置资产清单：技能 / MCP / 工具
 
-### 32 个内置技能（按意图场景自动路由）
+### 35 个内置技能（按意图场景自动路由）
 
 | 领域 | 技能 |
 |---|---|
@@ -1284,11 +1306,12 @@ HTTP-01 / TLS-ALPN-01，IP 证书 shortlived 自动续期）。
 | 红队与后渗透 | `redteam-ops`（六阶段方法论）/ `redteam-opsec` / `network-service-enumeration`（网络服务枚举） |
 | SRC 知识库 | `src-hunting`（48 篇测试知识 + 11 篇流程规则，按需加载） |
 | 工具桥接 | `playwright-cli` / `scopesentry` / `zero-day-research` |
+| 逆向与验证 | `rea-binary-reversing`（二进制逆向）/ `rea-app-behavior-analysis`（应用行为分析）/ `rea-vuln-verification`（漏洞验证复现） |
 
 > 技能遵循 agentskills.io 规范；加载时按目录索引读 `references/` / `rules/`，
 > 不把整库塞进上下文。技能只写方法论，授权与安全约束由平台侧强制执行。
 
-### 5 个内置 Playbook（建任务套用，不是空白目标）
+### 16 个内置 Playbook（建任务套用，不是空白目标）
 
 | Playbook | 适用场景 | 内置的推进结构 |
 |---|---|---|
@@ -1351,7 +1374,7 @@ Memory 知识库 / Filesystem / HexStrike 工具桥（150+ 安全工具桥接）
 | 交付 | Markdown | 公文级 Word（封面/目录/复测/流量证据/修复路线图）+ 一漏洞一 docx |
 | 部署 | 多服务 / K8s 依赖 | Go 单体 + PostgreSQL + 内嵌前端；单机可跑 |
 
-### 截至 v0.4.138，只有破军把它们放进同一条闭环
+### 把这些放进同一条闭环的开源平台，我们没有见到第二个
 
 这里说「只有」不是营销口号，而是指**组合能力**：单独看每一项都能找到相似实现，
 但同时满足「目标闸门 + 证据分级 + 确定性回归 + 上下文分层 + 范围硬约束 + 出口回执
