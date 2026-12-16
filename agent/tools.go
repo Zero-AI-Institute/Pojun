@@ -2363,6 +2363,24 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				result.EvidenceStatus = "merged"
 			}
 		}
+		// 弱键合并候选（对照实验实测：同任务内 LFI×2/CSRF×2/RCE×2 重复上报——
+		// 换了标题/类别措辞就绕过强指纹。此前候选只给页面人工复核，模型根本
+		// 不知道自己报重了。这里把候选明确回给模型，让它自行核对收敛。
+		if len(recorded.MergeCandidates) > 0 {
+			ids := make([]string, 0, len(recorded.MergeCandidates))
+			for _, c := range recorded.MergeCandidates {
+				ids = append(ids, strconv.FormatInt(c, 10))
+			}
+			merge := "⚠ 可能重复提醒：本漏洞与已有记录命中了同端点/同参数/同类别弱键（finding_id=" +
+				strings.Join(ids, ",") + "）。请先调用 list_findings 或 node_detail(" +
+				ids[0] + ") 核对：若确为同一漏洞的换皮重复，立即停止再报、用 update_finding 在原记录补证据；" +
+				"只有确认是不同利用面/不同根因时才保留新记录。"
+			if result.EvidenceNote != "" {
+				result.EvidenceNote += " " + merge
+			} else {
+				result.EvidenceNote = merge
+			}
+		}
 		// 部分引用没挂上（流量 ID 不存在/正文不可读）：漏洞已入库，但要让模型
 		// 知道哪几条证据没生效，否则它会以为证据齐全、报告里就少了这段。
 		// 放在重复分支之后：两条提示都要留（先说合并，再补未生效的引用）。
