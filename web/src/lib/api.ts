@@ -1503,6 +1503,7 @@ export const api = {
     streaming = true, // 用该配置真实的收发模式来测，别让"流式能通、非流式不通"漏到会话里
     session_header_key = "", // 非空=测试请求也带该自定义会话头（值为一次性 session id）
     user_agent = "", // 非空=测试请求也发这个 User-Agent（与真实运行保持一致）
+    strip_history_thinking = false, // 测试请求同样剥离历史 thinking，与真实运行一致
   ) =>
     // reply = 模型实际回复(已截断);一个字都不回的配置后端直接判失败
     post<{ ok: boolean; error?: string; latency_ms?: number; model?: string; reply?: string }>("/llm/test", {
@@ -1517,7 +1518,9 @@ export const api = {
       streaming,
       session_header_key,
       user_agent,
+      strip_history_thinking,
     }),
+
   // 上限值由后端下发（prompt_max_runes），前端不写死数字；列表与装配链同源。
   llmProfilesMeta: () =>
     get<{ profiles: LLMProfile[]; prompt_max_runes?: number }>("/llm/profiles").then((r) => ({
@@ -1545,6 +1548,7 @@ export const api = {
     max_tokens_field?: string; // ""=max_tokens(默认) | "max_completion_tokens"（仅 openai 格式）
     session_header_key?: string; // 非空=每次请求带该 HTTP 头，头值=当前会话 session id；""=不发送
     user_agent?: string; // LLM 请求的 User-Agent；""=保持 SDK/Go 默认
+    strip_history_thinking?: boolean; // 剥离请求历史里的 thinking 块（仅 anthropic 格式；第三方兼容端点省 40%+ 输入）
     retry?: LLMRetryOverride;
     preset_id?: string; // 本配置的重试覆盖；各项留 0 = 跟随全局重试策略
     // 独立提示词（纯文本）。缺省 = 保留原值；"" = 清空。
@@ -1621,6 +1625,7 @@ llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
     streaming?: boolean,
     session_header_key = "",
     user_agent = "",
+    strip_history_thinking = false,
   ) =>
     post<LLMProbeResult>("/llm/probe", {
       provider,
@@ -1634,6 +1639,7 @@ llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
       streaming,
       session_header_key,
       user_agent,
+      strip_history_thinking,
     }),
   llmCheck: (provider: string, base_url: string, api_key: string, proxy = "", profile_id?: number, user_agent = "") =>
     post<LLMCheckResult>("/llm/check", {

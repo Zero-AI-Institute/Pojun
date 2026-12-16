@@ -643,6 +643,9 @@ type LLMProfileDTO struct {
 	// LLM 请求的 User-Agent：非空时替换每个模型请求的 UA；''=保持 SDK/Go 默认。
 	// 用于某些网关/WAF 直接拦截 Go-http-client 默认 UA 的场景。
 	UserAgent string `json:"user_agent"`
+	// 剥离请求历史里的 thinking 块（仅 anthropic 格式生效）。第三方兼容端点
+	// （DeepSeek/Zen 等）不要求回传 thinking，开启直接省 40%+ 输入 token。
+	StripHistoryThinking bool `json:"strip_history_thinking"`
 	// 本配置对重试的覆盖(建连/空响应/同 provider 安全窗口)。每项 attempts:
 	// 0=继承全局策略 | -1=关闭该层重试 | >0=次数；interval_ms: 0=用默认指数退避 |
 	// >0=改用该固定毫秒间隔。全 0 = 完全跟随全局，即历史行为。
@@ -689,6 +692,7 @@ func llmProfileDTO(p *db.LLMProfile) LLMProfileDTO {
 		MaxTokensField:       p.MaxTokensField,
 		SessionHeaderKey:     p.SessionHeaderKey,
 		UserAgent:            p.UserAgent,
+		StripHistoryThinking: p.StripHistoryThinking,
 		Retry:                p.Retry,
 		PresetID:             p.PresetID,
 		Prompt:               p.Prompt,

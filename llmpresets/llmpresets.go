@@ -51,6 +51,8 @@ type Preset struct {
 	// 差异化 profile 参数预置（v0.4.93）：选预设即带入，用户「填 Key 即可用」
 	// 不必再进高级设置。空串=无预置（用户自填）。
 	SessionHeaderKey string `json:"session_header_key,omitempty"` // 如 opencode-go 的 x-opencode-session
+	StripHistoryThinking bool `json:"strip_history_thinking,omitempty"` // anthropic 格式：剥离历史 thinking（第三方兼容端点省 40%+ 输入）
+	ContextWindowK       int  `json:"context_window_k,omitempty"` // 压缩窗口预填（实测 DeepSeek flash agentic 96K 优于 256K，省 token 且注意力更稳）
 	UserAgent        string `json:"user_agent,omitempty"`         // 按客户端放行的网关用
 	MaxTokensField   string `json:"max_tokens_field,omitempty"`   // openai 格式的上限字段名预置
 	MaxTokens        int    `json:"max_tokens,omitempty"`         // 输出上限预填（Anthropic 协议必填）

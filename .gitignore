@@ -63,3 +63,4 @@ peers/
 .v2c/
 .video_agent/
 agent/http/untrusted/
+web/screenshots/

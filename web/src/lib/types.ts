@@ -1499,6 +1499,8 @@ export interface LLMProfile {
   // LLM 请求的 User-Agent：非空时替换每个模型请求的 UA；""=保持 SDK/Go 默认。
   // 用于网关/WAF 直接拦截 Go-http-client 默认 UA 的场景。
   user_agent?: string;
+  // 剥离请求历史里的 thinking 块（仅 anthropic 格式；第三方兼容端点省 40%+ 输入）。
+  strip_history_thinking?: boolean;
   // 本配置对重试的覆盖（建连/空响应/同 provider 安全窗口）。留空/全 0 = 跟随全局策略。
   retry?: LLMRetryOverride;
   // 厂商预设来源（llmpresets.ID）。空 = 手动配置或旧数据。
@@ -1544,6 +1546,8 @@ export interface LLMPreset {
   // 差异化 profile 参数预置（v0.4.93/96）：选预设即带入，空=无预置。
   session_header_key?: string;
   user_agent?: string;
+  strip_history_thinking?: boolean;
+  context_window_k?: number;
   max_tokens_field?: string;
   max_tokens?: number;
   thinking_type?: string;

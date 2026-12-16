@@ -99,6 +99,7 @@ type llmProbeReq struct {
 	Streaming        *bool  `json:"streaming"`
 	SessionHeaderKey string `json:"session_header_key"`
 	UserAgent        string `json:"user_agent"`
+	StripHistoryThinking bool `json:"strip_history_thinking"`
 }
 
 type probeCombo struct {
@@ -132,6 +133,9 @@ func (s *Server) llmProbe(w http.ResponseWriter, r *http.Request) {
 			}
 			if strings.TrimSpace(req.UserAgent) == "" {
 				req.UserAgent = p.UserAgent
+			if p.StripHistoryThinking {
+				req.StripHistoryThinking = true
+			}
 			}
 		}
 	}
@@ -241,6 +245,7 @@ func (s *Server) llmProbe(w http.ResponseWriter, r *http.Request) {
 			}
 			cfg.SessionHeaderKey = req.SessionHeaderKey
 			cfg.UserAgent = req.UserAgent
+		cfg.StripHistoryThinking = req.StripHistoryThinking
 			ctx, cancel := context.WithTimeout(parent, 12*time.Second)
 			lat, reply, err := llmProbeChat(ctx, cfg)
 			cancel()

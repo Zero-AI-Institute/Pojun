@@ -1282,10 +1282,34 @@ func compactFinding(n *db.Node) map[string]any {
 }
 
 func (t *ToolSet) listFindings() actool.CoreTool {
-	return t.readExpTool("list_findings", "列本任务及直接关联任务的【确认漏洞】(紧凑：id+task_id+intent_id+vulnclass+severity+摘要+状态)。关联任务条目带 source_task_id/inherited=true 且只读。这里只含漏洞；普通探索事实用 list_facts，详情用 node_detail(id)。",
-		obj(map[string]any{}),
-		func(context.Context, json.RawMessage) (actool.Result, error) {
-			f, _ := t.ts.ListByKindWithSources(db.KindFinding, 500)
+	return t.readExpTool("list_findings", "列本任务及直接关联任务的【确认漏洞】(紧凑：id+task_id+intent_id+vulnclass+severity+摘要+状态)。默认最新 20 条，limit 可调（≤200），has_more=true 时用 before(id) 翻页。关联任务条目带 source_task_id/inherited=true 且只读。这里只含漏洞；普通探索事实用 list_facts，详情用 node_detail(id)。",
+		obj(map[string]any{
+			"limit":  intp("单页条数，默认 20，上限 200"),
+			"before": idp("翻页游标：上一页最后一条的 id，传 0/缺省=从最新开始"),
+		}),
+		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				Limit  int             `json:"limit"`
+				Before json.RawMessage `json:"before"`
+			}
+			_ = json.Unmarshal(in, &a)
+			limit := a.Limit
+			if limit <= 0 {
+				limit = 20
+			}
+			if limit > 200 {
+				limit = 200
+			}
+			// limit+1 探测 has_more，避免为拿总数做全量扫描
+			f, _, _, err := t.ts.ListByKindPageWithSources(db.KindFinding, pid(a.Before), limit+1, "")
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			hasMore := false
+			if len(f) > limit {
+				hasMore = true
+				f = f[:limit]
+			}
 			if err := t.ts.PopulateFindingTrafficIDs(f); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
@@ -1310,7 +1334,11 @@ func (t *ToolSet) listFindings() actool.CoreTool {
 				}
 				out = append(out, m)
 			}
-			return jsonResult(out)
+			resp := map[string]any{"findings": out, "has_more": hasMore, "limit": limit}
+			if len(out) > 0 {
+				resp["next_before"] = out[len(out)-1]["id"]
+			}
+			return jsonResult(resp)
 		})
 }
 
@@ -1393,6 +1421,11 @@ func (t *ToolSet) nodeDetail() actool.CoreTool {
 			}
 			if err := t.ts.PopulateFindingTrafficIDs([]*db.Node{n}); err != nil {
 				return actool.Errorf(err.Error()), nil
+			}
+			// 大字段裁剪（R7）：payload 里单串超限的（整页响应原文塞进证据的极端
+			// 情况）截断并标记，完整原文按需经流量索引/分页取回。未超限保持原字节。
+			if raw, ok := clipPayloadStrings(n.Payload, payloadClipMaxBytes); ok {
+				n.Payload = raw
 			}
 			return jsonResult(n) // full payload incl. detail / evidence, plus explicit finding IDs
 		})

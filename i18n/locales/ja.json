@@ -598,7 +598,7 @@
   "tasks.archiveTitle": "タスク #{id} をアーカイブしますか？",
   "tasks.autopilot": "オートパイロット",
   "tasks.autopilotOn": "オートパイロット中",
-  "tasks.autopilotTip": "オートパイロット：停滞時自动再計画・未達成なら完結しない・期限自动延長（承認ゲートは従来通り）",
+  "tasks.autopilotTip": "オートパイロット：停滞時自動再計画・未達成なら完結しない・期限自動延長（承認ゲートは従来通り）",
   "tasks.batchCreate": "一括作成",
   "tasks.clearSearch": "検索をクリア",
   "tasks.clearSelection": "選択解除",

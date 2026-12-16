@@ -154,6 +154,7 @@ export function ProfileSheet({
   const [maxTokensField, setMaxTokensField] = React.useState(NONE);
   const [sessionHeaderKey, setSessionHeaderKey] = React.useState("");
   const [userAgent, setUserAgent] = React.useState("");
+  const [stripHistoryThinking, setStripHistoryThinking] = React.useState(false);
   const [retry, setRetry] = React.useState<LLMRetryOverride>(ZERO_OVERRIDE);
   // 视觉：三态 + 本地「测试视觉」结果 + 模型元数据推断（自动档即时结论）。
   const [visionMode, setVisionMode] = React.useState(NONE);
@@ -195,7 +196,7 @@ export function ProfileSheet({
   const coreSnapshot = () =>
     JSON.stringify({
       name, format, model, baseUrl, proxy, apiKey, cw, rps, rpm, thinkingType, effort,
-      priority, poolExclude, streaming, maxTokens, maxTokensField, sessionHeaderKey, userAgent,
+      priority, poolExclude, streaming, maxTokens, maxTokensField, sessionHeaderKey, userAgent, stripHistoryThinking,
       retry, presetId: presetIdStore, prompt, promptMode, promptApplyInherited, visionMode,
     });
   const dirty = open && coreSnapshot() !== initialRef.current;
@@ -250,6 +251,7 @@ export function ProfileSheet({
     setMtfTouched(false);
     setSessionHeaderKey(p?.session_header_key ?? "");
     setUserAgent(p?.user_agent ?? "");
+    setStripHistoryThinking(p?.strip_history_thinking ?? false);
     setRetry(p?.retry ?? ZERO_OVERRIDE);
     setVisionMode(fromStore(p?.vision_mode));
     setModelVision(null);
@@ -422,7 +424,7 @@ export function ProfileSheet({
       const r = await api.llmProbe(
         format, model, baseUrl, apiKey, proxy,
         toStore(thinkingType), toStore(effort), profileId,
-        streaming, sessionHeaderKey.trim(), userAgent.trim(),
+        streaming, sessionHeaderKey.trim(), userAgent.trim(), stripHistoryThinking,
       );
       if (r.ok && r.best?.base_url) {
         const corrected =
@@ -545,6 +547,7 @@ export function ProfileSheet({
         max_tokens_field: format === "openai" ? toStore(maxTokensField) : "",
         session_header_key: sessionHeaderKey.trim(),
         user_agent: userAgent.trim(),
+        strip_history_thinking: stripHistoryThinking,
         retry,
         preset_id: presetIdStore,
         prompt,
@@ -584,7 +587,7 @@ export function ProfileSheet({
         const probe = await api.llmProbe(
           format, model.trim(), effectiveBase, apiKey, proxy.trim(),
           toStore(thinkingType), toStore(effort), pid,
-          streaming, sessionHeaderKey.trim(), userAgent.trim(),
+          streaming, sessionHeaderKey.trim(), userAgent.trim(), stripHistoryThinking,
         );
         if (!probe.ok) {
           const first = probe.attempts.find((a) => !a.ok);
@@ -617,6 +620,7 @@ export function ProfileSheet({
               max_tokens_field: probe.suggestion.provider === "openai" ? toStore(maxTokensField) : "",
               session_header_key: sessionHeaderKey.trim(),
               user_agent: userAgent.trim(),
+              strip_history_thinking: stripHistoryThinking,
               retry,
               preset_id: presetIdStore,
               prompt,
@@ -666,11 +670,13 @@ export function ProfileSheet({
     // 「填 Key 即可用」——用户不必进高级设置手动配。
     setSessionHeaderKey(p.session_header_key ?? "");
     setUserAgent(p.user_agent ?? "");
+    setStripHistoryThinking(p.strip_history_thinking ?? false);
     setMaxTokensField(p.max_tokens_field ? fromStore(p.max_tokens_field) : NONE);
     setMtfTouched(false);
     setMaxTokens(p.max_tokens ? String(p.max_tokens) : "");
     setMaxTokensTouched(false);
     setThinkingType(fromStore(p.thinking_type));
+    if (p.context_window_k) setCw(String(p.context_window_k)); // 压缩窗口预填（实测更优档位随预设带入）
     setEffort(fromStore(p.reasoning_effort));
     // 名称自动带出（当前没起名或起的正是某预设名时才覆盖）
     if (!name.trim() || presets.some((x) => x.name === name.trim())) setName(p.name);
@@ -1159,6 +1165,18 @@ export function ProfileSheet({
           <p className="text-muted-foreground text-xs">
             填写后每次请求带该 HTTP 头，头值自动填为当前会话的 session id。用于按 session-id
             做提示缓存 / 粘性路由的网关；留空不发送。
+          </p>
+        </div>
+
+        <div className="grid gap-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="p-strip-thinking">剥离历史 thinking（第三方兼容端点）</Label>
+            <Switch id="p-strip-thinking" checked={stripHistoryThinking} onCheckedChange={setStripHistoryThinking} />
+          </div>
+          <p className="text-muted-foreground text-xs">
+            仅 anthropic 格式生效：把对话历史里回传的 thinking 块在发请求前剥掉。DeepSeek / OpenCode
+            Zen 等第三方兼容网关不要求回传 thinking，实测重放的 thinking 占长会话输入 token 的
+            40% 以上——开启可显著省预算、同预算内跑更多轮次。Anthropic 官方 API 必须关闭。
           </p>
         </div>
 

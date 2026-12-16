@@ -40,5 +40,36 @@ for (const f of Object.keys(srcLocales)) {
     fail(`缺少 web/src/lib/i18n/dictionaries/${f}`);
   }
 }
+// ---- 禁用译法门禁（内部版 v0.12.55 同款 QA；术语表见 docs/i18n-glossary.md）----
+// 这些变体是机器直译的标志：出现即说明该键未经术语约束翻译。
+const BANNED = {
+  "ru.json": [
+    ["работник", "Worker 应译作 воркер"],
+    ["двигатель", "软件引擎应译作 движок"],
+    ["комиссия", "费用不得译作 комиссия"],
+    ["позвонить", "调用工具/API 不得译作 позвонить"],
+  ],
+  "ja.json": [
+    ["作業者", "Worker 应译作 ワーカー"],
+    ["意図", "产品实体「意图」应译作 インテント"],
+  ],
+  "ko.json": [
+    ["작업자", "Worker 应译作 워커"],
+    ["도면", "任务图应译作 작업 그래프"],
+  ],
+  "en.json": [
+    ["employee", "Worker 不得译作 employee"],
+    ["intention", "产品实体「意图」不得译作 intention"],
+  ],
+};
+for (const [f, rules] of Object.entries(BANNED)) {
+  const d = srcLocales[f];
+  for (const [k, v] of Object.entries(d)) {
+    if (typeof v !== "string") continue;
+    for (const [word, why] of rules) {
+      if (v.includes(word)) fail(`${f} 键 ${k} 含禁用译法「${word}」——${why}（术语表 docs/i18n-glossary.md）`);
+    }
+  }
+}
 if (status === 0) console.log("i18n gate: ok");
 process.exit(status);

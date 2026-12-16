@@ -109,7 +109,9 @@
     ],
     "session_header_key": "x-opencode-session",
     "max_tokens": 8192,
-    "user_agent": "coding-agent/1.0"
+    "user_agent": "coding-agent/1.0",
+    "context_window_k": 96,
+    "strip_history_thinking": true
   },
   {
     "id": "openai",

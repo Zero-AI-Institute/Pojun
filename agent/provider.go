@@ -10,6 +10,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -82,6 +83,13 @@ type Config struct {
 	// OpenAI 推理模型(o 系列/GPT-5)只认后者,收到 max_tokens 会直接报
 	// unsupported_parameter;而多数兼容网关只认前者,故不做自动推断,交由用户按端点选。
 	MaxTokensField string
+	// StripHistoryThinking 剥离请求历史里的 thinking 块（仅 anthropic 格式生效）。
+	// Anthropic 官方 API 在工具循环里要求回传 thinking 块;但 DeepSeek/Zen 网关等
+	// 第三方 anthropic 兼容端点既不要求也不使用它们——实测长会话里被重放的
+	// thinking 占输入 token 的 40% 以上（docs/能力对照实验-DVWA-2026-12-16.md）,
+	// 剥掉是纯收益。默认 false（保持官方协议语义）,由 profile/预设按端点开启。
+	StripHistoryThinking bool
+
 	// SessionHeaderKey,非空时,让每次 LLM 请求带上一个自定义 HTTP 头,头名为该值、
 	// 头值为【当前会话的 session id】(chat 会话=conv-<id>,worker=exp<x>-worker-i<intent>
 	// 等,见 WorkerSessionID)。用于某些按 session-id 头做提示缓存/粘性路由的网关。
@@ -334,7 +342,8 @@ func (c Config) Provider() string {
 // limiter lives on the single provider instance — so planner + all workers +
 // main agent (which share this provider) are bounded by one shared rate limit.
 func (c Config) NewProvider() (llm.Provider, error) {
-	client, err := quotaAwareHTTPClient(c.Proxy, c.SessionHeaderKey, c.UserAgent)
+	client, err := quotaAwareHTTPClient(c.Proxy, c.SessionHeaderKey, c.UserAgent,
+		c.Format == llm.FormatAnthropic && c.StripHistoryThinking)
 	if err != nil {
 		return nil, err
 	}
@@ -432,6 +441,11 @@ type quotaAwareTransport struct {
 	// userAgent, when non-empty, replaces the request's User-Agent header. Empty
 	// keeps the SDK/Go default. See Config.UserAgent.
 	userAgent string
+	// stripHistoryThinking, when true, rewrites the anthropic request body to
+	// drop replayed thinking blocks from message history. Only wired for
+	// anthropic-format providers — OpenAI-family formats carry reasoning
+	// differently and are left untouched. See Config.StripHistoryThinking.
+	stripHistoryThinking bool
 }
 
 func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -449,6 +463,15 @@ func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error
 	if t.sessionHeaderKey != "" {
 		if sid := transcript.SessionIDFrom(req.Context()); sid != "" {
 			req.Header.Set(t.sessionHeaderKey, sid)
+		}
+	}
+	// History-thinking strip: rewrite the request body so replayed thinking
+	// blocks never leave the process. Applied before the capture snapshot, so
+	// the recorder shows exactly what the gateway receives. See
+	// Config.StripHistoryThinking for why this is opt-in.
+	if t.stripHistoryThinking {
+		if stripped, ok := stripHistoryThinkingBody(req); ok {
+			req = stripped
 		}
 	}
 	// When LLM recording is on, the Recorder puts a Capture on the context so the
@@ -484,6 +507,122 @@ func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return resp, nil
 }
 
+// stripHistoryThinkingBody rewrites the request so replayed thinking blocks are
+// dropped from message history. Returns the rewritten request (ok=true) or the
+// original (ok=false) when the body isn't a rewrite candidate — missing/unreadable
+// body, non-block content, or nothing stripped. norma builds bodies from a
+// *bytes.Reader, so replacing Body+GetBody+Content-Length is safe for the SDK's
+// retry paths (they rebuild via GetBody).
+func stripHistoryThinkingBody(req *http.Request) (*http.Request, bool) {
+	if req.GetBody == nil {
+		return req, false
+	}
+	rc, err := req.GetBody()
+	if err != nil {
+		return req, false
+	}
+	raw, err := io.ReadAll(rc)
+	rc.Close()
+	if err != nil || len(raw) == 0 {
+		return req, false
+	}
+	stripped, changed, err := stripThinkingFromAnthropicBody(raw)
+	if err != nil || !changed {
+		return req, false
+	}
+	body := bytes.NewReader(stripped)
+	req.Body = io.NopCloser(body)
+	req.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(stripped)), nil
+	}
+	req.ContentLength = int64(len(stripped))
+	return req, true
+}
+
+// stripThinkingFromAnthropicBody removes type=="thinking" blocks from every
+// message in an anthropic /v1/messages body, then drops messages whose content
+// collapses to empty (a thinking-only assistant turn). tool_result pairing is
+// untouched: only assistant turns are ever removed, and a thinking-only turn by
+// definition carries no tool_use. Blocks are handled as raw JSON so text/
+// tool_use/tool_result fields survive byte-for-byte. Returns changed=false when
+// no thinking block existed, so untouched requests keep their original body.
+func stripThinkingFromAnthropicBody(raw []byte) ([]byte, bool, error) {
+	var probe struct {
+		Messages []json.RawMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, false, err
+	}
+	changed := false
+	kept := make([]json.RawMessage, 0, len(probe.Messages))
+	for _, mraw := range probe.Messages {
+		var m struct {
+			Content json.RawMessage `json:"content"`
+		}
+		if err := json.Unmarshal(mraw, &m); err != nil {
+			return nil, false, err
+		}
+		var blocks []json.RawMessage
+		if err := json.Unmarshal(m.Content, &blocks); err != nil {
+			kept = append(kept, mraw) // string content or unexpected shape — leave as-is
+			continue
+		}
+		inner := make([]json.RawMessage, 0, len(blocks))
+		for _, braw := range blocks {
+			var b struct {
+				Type string `json:"type"`
+			}
+			if err := json.Unmarshal(braw, &b); err != nil {
+				return nil, false, err
+			}
+			if b.Type == "thinking" {
+				changed = true
+				continue
+			}
+			inner = append(inner, braw)
+		}
+		if len(inner) == 0 {
+			changed = true
+			continue // thinking-only turn collapses away
+		}
+		if len(inner) == len(blocks) {
+			kept = append(kept, mraw) // untouched message keeps its exact bytes
+			continue
+		}
+		content, err := json.Marshal(inner)
+		if err != nil {
+			return nil, false, err
+		}
+		var generic map[string]json.RawMessage
+		if err := json.Unmarshal(mraw, &generic); err != nil {
+			return nil, false, err
+		}
+		generic["content"] = content
+		mout, err := json.Marshal(generic)
+		if err != nil {
+			return nil, false, err
+		}
+		kept = append(kept, mout)
+	}
+	if !changed {
+		return nil, false, nil
+	}
+	var generic map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &generic); err != nil {
+		return nil, false, err
+	}
+	msgs, err := json.Marshal(kept)
+	if err != nil {
+		return nil, false, err
+	}
+	generic["messages"] = msgs
+	out, err := json.Marshal(generic)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, true, nil
+}
+
 // requestBodySnapshot copies an outgoing request body without consuming it.
 // norma builds every model request from a *bytes.Reader, so net/http populates
 // GetBody and the copy has no effect on what gets sent.
@@ -503,7 +642,7 @@ func requestBodySnapshot(req *http.Request) string {
 	return string(b)
 }
 
-func quotaAwareHTTPClient(proxy, sessionHeaderKey, userAgent string) (*http.Client, error) {
+func quotaAwareHTTPClient(proxy, sessionHeaderKey, userAgent string, stripHistoryThinking bool) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	proxy = strings.TrimSpace(proxy)
 	if proxy == "" {
@@ -522,7 +661,7 @@ func quotaAwareHTTPClient(proxy, sessionHeaderKey, userAgent string) (*http.Clie
 		}
 		transport.Proxy = http.ProxyURL(proxyURL)
 	}
-	return &http.Client{Transport: quotaAwareTransport{base: transport, sessionHeaderKey: strings.TrimSpace(sessionHeaderKey), userAgent: sanitizeUserAgent(userAgent)}}, nil
+	return &http.Client{Transport: quotaAwareTransport{base: transport, sessionHeaderKey: strings.TrimSpace(sessionHeaderKey), userAgent: sanitizeUserAgent(userAgent), stripHistoryThinking: stripHistoryThinking}}, nil
 }
 
 // sanitizeUserAgent makes any user-supplied UA safe to send as a single HTTP
