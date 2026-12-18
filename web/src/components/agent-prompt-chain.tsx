@@ -10,6 +10,7 @@ import { ChainMap } from "@/components/chain/chain-map";
 import type { PromptChainController } from "@/components/chain/use-prompt-chain";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { tfNow } from "@/lib/i18n/now";
 import { cn } from "@/lib/utils";
 
 // 装配链外壳：舞台（清单或关系图）+ 检视器。两者读同一份模型、同一个选中。
@@ -107,7 +108,7 @@ export function AgentPromptChain({
       </div>
     ) : pc.error ? (
       <div className="rounded-lg border border-red-700/40 bg-red-700/5 p-4 dark:border-red-400/40 dark:bg-red-400/5">
-        <p className="font-medium text-red-700 text-sm dark:text-red-400">装配链读取失败</p>
+        <p className="font-medium text-red-700 text-sm dark:text-red-400">{tfNow("chain.i001", "装配链读取失败")}</p>
         <p className="mt-1 text-muted-foreground text-xs">{pc.error}</p>
         <Button
           className="mt-3 text-xs focus-visible:ring-2 focus-visible:ring-foreground"
@@ -115,11 +116,11 @@ export function AgentPromptChain({
           variant="outline"
           onClick={pc.reload}
         >
-          <RefreshCwIcon className="size-3.5" /> 重试
+          <RefreshCwIcon className="size-3.5" /> {tfNow("common.retry", "重试")}
         </Button>
       </div>
     ) : !pc.chain ? (
-      <p className="p-4 text-center text-muted-foreground text-sm">（暂无装配数据）</p>
+      <p className="p-4 text-center text-muted-foreground text-sm">{tfNow("chain.i002", "（暂无装配数据）")}</p>
     ) : (
       <div
         className={cn(
@@ -130,14 +131,17 @@ export function AgentPromptChain({
         <div
           ref={pc.stageRef}
           role="group"
-          aria-label="装配舞台"
+          aria-label={tfNow("chain.i003", "装配舞台")}
           className="relative min-w-0 overflow-auto"
           onClick={onStageClick}
         >
           {view === "map" ? <ChainMap pc={pc} /> : <ChainList pc={pc} />}
         </div>
         {wide && (
-          <aside aria-label="检视器" className="min-h-0 min-w-0 overflow-auto border-l pb-4 pl-5">
+          <aside
+            aria-label={tfNow("chain.i004", "检视器")}
+            className="min-h-0 min-w-0 overflow-auto border-l pb-4 pl-5"
+          >
             <div className="max-w-[720px]">
               <ChainInspector pc={pc} />
             </div>
@@ -153,7 +157,7 @@ export function AgentPromptChain({
         <Sheet open={panelOpen} onOpenChange={onPanelOpenChange}>
           <SheetContent side="right" className="w-full overflow-y-auto p-4 sm:max-w-[480px]">
             {/* Radix 要求对话框有可访问名称，否则读屏拿到一个无名 dialog。 */}
-            <SheetTitle className="sr-only">装配链检视器</SheetTitle>
+            <SheetTitle className="sr-only">{tfNow("chain.i005", "装配链检视器")}</SheetTitle>
             <ChainInspector pc={pc} />
           </SheetContent>
         </Sheet>

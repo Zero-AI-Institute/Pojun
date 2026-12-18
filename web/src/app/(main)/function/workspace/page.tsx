@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+
 import {
   DownloadIcon,
   FileIcon,
@@ -15,35 +16,17 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Card, CardContent } from "@/components/ui/card";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Sheet,
-  SheetContent,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { tfNow } from "@/lib/i18n/now";
 import type { WorkspaceEntry, WorkspaceFile } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 function fmtSize(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -78,20 +61,17 @@ export default function WorkspacePage() {
   const [mkdirName, setMkdirName] = React.useState("");
   const uploadRef = React.useRef<HTMLInputElement>(null);
 
-  const load = React.useCallback(
-    (p: string) => {
-      setLoading(true);
-      api
-        .workspaceList(p)
-        .then((r) => {
-          setEntries(r.entries);
-          setPath(r.path);
-        })
-        .catch((e) => toast.error(`读取目录失败：${(e as Error).message}`))
-        .finally(() => setLoading(false));
-    },
-    [],
-  );
+  const load = React.useCallback((p: string) => {
+    setLoading(true);
+    api
+      .workspaceList(p)
+      .then((r) => {
+        setEntries(r.entries);
+        setPath(r.path);
+      })
+      .catch((e) => toast.error(tfNow("ws.i001", "读取目录失败：{message}", { message: (e as Error).message })))
+      .finally(() => setLoading(false));
+  }, []);
 
   React.useEffect(() => {
     load("");
@@ -99,7 +79,7 @@ export default function WorkspacePage() {
 
   const crumbs = React.useMemo(() => {
     const parts = path ? path.split("/") : [];
-    const acc: { name: string; path: string }[] = [{ name: "工作空间", path: "" }];
+    const acc: { name: string; path: string }[] = [{ name: tfNow("nav.workspace", "工作空间"), path: "" }];
     let cur = "";
     for (const part of parts) {
       cur = cur ? `${cur}/${part}` : part;
@@ -112,7 +92,7 @@ export default function WorkspacePage() {
     api
       .workspaceRead(e.path)
       .then((f) => setEdit({ file: f, content: f.content ?? "", dirty: false, saving: false }))
-      .catch((err) => toast.error(`打开文件失败：${(err as Error).message}`));
+      .catch((err) => toast.error(tfNow("ws.i002", "打开文件失败：{message}", { message: (err as Error).message })));
   };
 
   const saveFile = () => {
@@ -121,31 +101,37 @@ export default function WorkspacePage() {
     api
       .workspaceWrite(edit.file.path, edit.content)
       .then(() => {
-        toast.success("已保存");
+        toast.success(tfNow("common.saved", "已保存"));
         setEdit((cur) => (cur ? { ...cur, dirty: false, saving: false } : cur));
         load(path);
       })
       .catch((err) => {
-        toast.error(`保存失败：${(err as Error).message}`);
+        toast.error(tfNow("findings.i050", "保存失败：{message}", { message: (err as Error).message }));
         setEdit((cur) => (cur ? { ...cur, saving: false } : cur));
       });
   };
 
   const del = async (e: WorkspaceEntry) => {
     const ok = await confirm({
-      title: e.dir ? "删除目录？" : "删除文件？",
-      description: `确认删除${e.dir ? "目录" : "文件"}「${e.name}」？${e.dir ? "\n目录下的所有内容会一并删除，无法恢复。" : "\n删除后无法恢复。"}`,
-      confirmText: "删除",
+      title: e.dir ? tfNow("ws.i003", "删除目录？") : tfNow("ws.i004", "删除文件？"),
+      description: tfNow("ws.i005", "确认删除{dir}「{name}」？{n}", {
+        dir: e.dir ? tfNow("ws.i006", "目录") : tfNow("ws.i007", "文件"),
+        name: e.name,
+        n: e.dir
+          ? tfNow("ws.i008", "\n目录下的所有内容会一并删除，无法恢复。")
+          : tfNow("ws.i009", "\n删除后无法恢复。"),
+      }),
+      confirmText: tfNow("common.delete", "删除"),
       destructive: true,
     });
     if (!ok) return;
     api
       .workspaceDelete(e.path)
       .then(() => {
-        toast.success("已删除");
+        toast.success(tfNow("status.intent.deleted", "已删除"));
         load(path);
       })
-      .catch((err) => toast.error(`删除失败：${(err as Error).message}`));
+      .catch((err) => toast.error(tfNow("chat.i029", "删除失败：{message}", { message: (err as Error).message })));
   };
 
   const doUpload = (files: FileList | null) => {
@@ -153,10 +139,10 @@ export default function WorkspacePage() {
     api
       .workspaceUpload(path, Array.from(files))
       .then((r) => {
-        toast.success(`已上传 ${r.uploaded} 个文件`);
+        toast.success(tfNow("ws.i010", "已上传 {uploaded} 个文件", { uploaded: r.uploaded }));
         load(path);
       })
-      .catch((err) => toast.error(`上传失败：${(err as Error).message}`))
+      .catch((err) => toast.error(tfNow("chat.i009", "上传失败：{message}", { message: (err as Error).message })))
       .finally(() => {
         if (uploadRef.current) uploadRef.current.value = "";
       });
@@ -169,12 +155,12 @@ export default function WorkspacePage() {
     api
       .workspaceMkdir(target)
       .then(() => {
-        toast.success("已创建目录");
+        toast.success(tfNow("ws.i011", "已创建目录"));
         setMkdirOpen(false);
         setMkdirName("");
         load(path);
       })
-      .catch((err) => toast.error(`创建失败：${(err as Error).message}`));
+      .catch((err) => toast.error(tfNow("sync.i005", "创建失败：{message}", { message: (err as Error).message })));
   };
 
   return (
@@ -201,21 +187,21 @@ export default function WorkspacePage() {
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setMkdirOpen(true)}>
-            <FolderPlusIcon /> 新建文件夹
+            <FolderPlusIcon /> {tfNow("ws.i020", "新建文件夹")}
           </Button>
           <Button variant="outline" size="sm" onClick={() => uploadRef.current?.click()}>
-            <UploadIcon /> 上传
+            <UploadIcon /> {tfNow("ws.i022", "上传")}
           </Button>
-          <Button variant="ghost" size="icon" className="size-8" onClick={() => load(path)} title="刷新">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            onClick={() => load(path)}
+            title={tfNow("common.refresh", "刷新")}
+          >
             <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} />
           </Button>
-          <input
-            ref={uploadRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => doUpload(e.target.files)}
-          />
+          <input ref={uploadRef} type="file" multiple className="hidden" onChange={(e) => doUpload(e.target.files)} />
         </div>
       </div>
 
@@ -224,17 +210,17 @@ export default function WorkspacePage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>名称</TableHead>
-                <TableHead className="w-28 text-right">大小</TableHead>
-                <TableHead className="w-40">修改时间</TableHead>
-                <TableHead className="w-24 text-right">操作</TableHead>
+                <TableHead>{tfNow("tasks.table.name", "名称")}</TableHead>
+                <TableHead className="w-28 text-right">{tfNow("ws.i012", "大小")}</TableHead>
+                <TableHead className="w-40">{tfNow("ws.i013", "修改时间")}</TableHead>
+                <TableHead className="w-24 text-right">{tfNow("common.actions", "操作")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {entries.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={4} className="py-10 text-center text-muted-foreground text-sm">
-                    {loading ? "加载中…" : "空目录"}
+                    {loading ? tfNow("common.loading", "加载中…") : tfNow("ws.i014", "空目录")}
                   </TableCell>
                 </TableRow>
               )}
@@ -265,8 +251,16 @@ export default function WorkspacePage() {
                           variant="ghost"
                           size="icon"
                           className="size-7"
-                          title="下载"
-                          onClick={() => api.workspaceDownload(e.path).catch((err) => toast.error(`下载失败：${(err as Error).message}`))}
+                          title={tfNow("findings.i040", "下载")}
+                          onClick={() =>
+                            api
+                              .workspaceDownload(e.path)
+                              .catch((err) =>
+                                toast.error(
+                                  tfNow("ws.i015", "下载失败：{message}", { message: (err as Error).message }),
+                                ),
+                              )
+                          }
                         >
                           <DownloadIcon className="size-3.5" />
                         </Button>
@@ -275,7 +269,7 @@ export default function WorkspacePage() {
                         variant="ghost"
                         size="icon"
                         className="size-7 text-destructive"
-                        title="删除"
+                        title={tfNow("common.delete", "删除")}
                         onClick={() => del(e)}
                       >
                         <Trash2Icon className="size-3.5" />
@@ -307,10 +301,12 @@ export default function WorkspacePage() {
               {edit.file.binary || edit.file.too_large ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
                   <p className="text-muted-foreground text-sm">
-                    {edit.file.too_large ? "文件过大，不支持在线预览/编辑。" : "二进制文件，不支持在线预览/编辑。"}
+                    {edit.file.too_large
+                      ? tfNow("ws.i016", "文件过大，不支持在线预览/编辑。")
+                      : tfNow("ws.i017", "二进制文件，不支持在线预览/编辑。")}
                   </p>
                   <Button variant="outline" onClick={() => api.workspaceDownload(edit.file.path)}>
-                    <DownloadIcon /> 下载文件
+                    <DownloadIcon /> {tfNow("ws.i023", "下载文件")}
                   </Button>
                 </div>
               ) : (
@@ -324,16 +320,15 @@ export default function WorkspacePage() {
                     />
                   </div>
                   <SheetFooter className="flex-row items-center justify-between border-t p-3">
-                    <span className="text-muted-foreground text-xs">{edit.dirty ? "未保存的修改" : "已同步"}</span>
+                    <span className="text-muted-foreground text-xs">
+                      {edit.dirty ? tfNow("ws.i018", "未保存的修改") : tfNow("ws.i019", "已同步")}
+                    </span>
                     <div className="flex gap-2">
-                      <Button
-                        variant="outline"
-                        onClick={() => api.workspaceDownload(edit.file.path)}
-                      >
-                        <DownloadIcon /> 下载
+                      <Button variant="outline" onClick={() => api.workspaceDownload(edit.file.path)}>
+                        <DownloadIcon /> {tfNow("findings.i040", "下载")}
                       </Button>
                       <Button onClick={saveFile} disabled={!edit.dirty || edit.saving}>
-                        <SaveIcon /> {edit.saving ? "保存中…" : "保存"}
+                        <SaveIcon /> {edit.saving ? tfNow("common.saving", "保存中…") : tfNow("common.save", "保存")}
                       </Button>
                     </div>
                   </SheetFooter>
@@ -348,21 +343,21 @@ export default function WorkspacePage() {
       <Dialog open={mkdirOpen} onOpenChange={setMkdirOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>新建文件夹</DialogTitle>
+            <DialogTitle>{tfNow("ws.i020", "新建文件夹")}</DialogTitle>
           </DialogHeader>
           <Input
             autoFocus
             value={mkdirName}
             onChange={(e) => setMkdirName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && doMkdir()}
-            placeholder="文件夹名称"
+            placeholder={tfNow("ws.i021", "文件夹名称")}
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setMkdirOpen(false)}>
-              取消
+              {tfNow("common.cancel", "取消")}
             </Button>
             <Button onClick={doMkdir} disabled={!mkdirName.trim()}>
-              创建
+              {tfNow("tasks.i503", "创建")}
             </Button>
           </DialogFooter>
         </DialogContent>

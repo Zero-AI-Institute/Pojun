@@ -1,18 +1,29 @@
-# syntax=docker/dockerfile:1
 #
-# 运行镜像（不在镜像里编译）：装全内置工具，放入**预编译好的 Linux 单二进制**。
-# 二进制由 CI 的 binaries job 交叉编译（纯 Go、无 QEMU），按目标架构放在
-# 构建上下文的 dist/<TARGETARCH>/pojun。这样多架构构建时 arm64 只需模拟 apt 层，
-# 不再模拟 Next/Go 编译，速度快得多。
-#
-# 本地手动构建镜像时，先自行准备二进制：
-#   cd web && npm run build:static && cd ..
-#   cp -r web/out server/webui/dist
-#   CGO_ENABLED=0 GOARCH=amd64 go build -tags embedui -o dist/amd64/pojun ./cmd/pojun
-#   docker build -t pojun:local .
+# 运行镜像：装全内置工具，放入在镜像内编译好的 Linux 单二进制。
+# webbuild 阶段做 Next 静态导出，bins 阶段用 go:embed 把前端打进 pojun；
+# 本地构建只需 `docker build -t pojun:local .` 或 `docker compose up -d --build`，
+# 无需先在宿主机装 Node/Go。
 # kerbrute / waybackurls 上游不发 linux/arm64 资产，用 Go 现场编译补齐
 # （builder 走目标平台的 golang 镜像，产物架构自动正确；QEMU 下只编译这两个
 # 小工具，构建时间增加可控）。
+# ── 前端构建：Next 静态导出，产物经 server/webui/dist 内嵌进二进制 ──
+FROM node:22-bookworm-slim AS webbuild
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ .
+RUN npm run build:static
+
+# ── 主二进制 + 特权助手：全部在镜像内编译，单文件产出 ──
+FROM golang:1.26-bookworm AS bins
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+COPY --from=webbuild /src/web/out server/webui/dist
+RUN CGO_ENABLED=0 go build -tags embedui -o /bins/pojun ./cmd/pojun \
+    && CGO_ENABLED=0 go build -o /bins/pojun-hostd ./cmd/pojun-hostd
+
 FROM golang:1.26-bookworm AS gobuild
 ENV CGO_ENABLED=0 GOBIN=/go/bin
 RUN go install github.com/ropnop/kerbrute@v1.0.3 \
@@ -89,11 +100,11 @@ RUN npm install -g @playwright/mcp@latest @playwright/cli@latest playwright@late
     && playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-# 预编译好的对应架构二进制（dist/amd64/pojun 或 dist/arm64/pojun）
-COPY dist/${TARGETARCH}/pojun /app/pojun
+# 对应架构的主二进制（bins 阶段在镜像内编译，含内嵌前端）
+COPY --from=bins /bins/pojun /app/pojun
 # 特权安装助手：容器内以 root 常驻 unix socket，「宿主环境」页可运行期装/重装工具；
 # 构建期也用它把 catalog 缺失项一次性装齐（开箱即用，见下方 install-all）。
-COPY dist/${TARGETARCH}/pojun-hostd /app/pojun-hostd
+COPY --from=bins /bins/pojun-hostd /app/pojun-hostd
 # 守护启动脚本：进程退出后按退出码决定是否重新拉起，页面一键更新靠它完成换装。
 # 它同时负责把 SIGTERM 转发给 pojun —— docker stop 只把信号发给 PID 1，
 # 不转发的话 pojun 收不到、做不了优雅关闭，10 秒后被 SIGKILL 硬杀。

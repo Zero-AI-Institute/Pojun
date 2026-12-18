@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { tfNow } from "@/lib/i18n/now";
 import type { TrafficRetentionResult, TrafficRetentionStatus } from "@/lib/types";
 
 function fmt(n: number) {
@@ -34,7 +35,7 @@ function fmt(n: number) {
 }
 
 function cutoffText(ts: number) {
-  if (!ts) return "未开启";
+  if (!ts) return tfNow("traffic.i047", "未开启");
   const d = new Date(ts * 1000);
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("zh-CN");
 }
@@ -64,7 +65,7 @@ export function TrafficRetentionDialog({
       setStatus(s);
       setDays(String(s.days ?? 0));
     } catch (e) {
-      toast.error(`读取保留策略失败：${(e as Error).message}`);
+      toast.error(tfNow("traffic.i048", "读取保留策略失败：{message}", { message: (e as Error).message }));
     } finally {
       setLoading(false);
     }
@@ -79,7 +80,7 @@ export function TrafficRetentionDialog({
   async function saveDays(): Promise<boolean> {
     const n = Number(days);
     if (!Number.isInteger(n) || n < 0 || n > 3650) {
-      toast.error("保留天数必须是 0-3650 的整数（0=关闭）");
+      toast.error(tfNow("traffic.i049", "保留天数必须是 0-3650 的整数（0=关闭）"));
       return false;
     }
     setSaving(true);
@@ -87,10 +88,14 @@ export function TrafficRetentionDialog({
       await api.setSettings({ traffic_retention_days: n });
       const s = await api.trafficRetention();
       setStatus(s);
-      toast.success(n > 0 ? `已开启：未引用流量保留 ${n} 天` : "已关闭自动清理");
+      toast.success(
+        n > 0
+          ? tfNow("traffic.i050", "已开启：未引用流量保留 {n} 天", { n: n })
+          : tfNow("traffic.i051", "已关闭自动清理"),
+      );
       return true;
     } catch (e) {
-      toast.error(`保存失败：${(e as Error).message}`);
+      toast.error(tfNow("findings.i050", "保存失败：{message}", { message: (e as Error).message }));
       return false;
     } finally {
       setSaving(false);
@@ -103,9 +108,9 @@ export function TrafficRetentionDialog({
     try {
       const r = await api.trafficRetentionRun(true);
       setResult(r);
-      toast.success(`预览：预计清理 ${fmt(r.deletable ?? 0)} 条`);
+      toast.success(tfNow("traffic.i052", "预览：预计清理 {deletable} 条", { deletable: fmt(r.deletable ?? 0) }));
     } catch (e) {
-      toast.error(`预览失败：${(e as Error).message}`);
+      toast.error(tfNow("ag.i032", "预览失败：{message}", { message: (e as Error).message }));
     } finally {
       setPreviewing(false);
     }
@@ -118,11 +123,11 @@ export function TrafficRetentionDialog({
     try {
       const r = await api.trafficRetentionRun(false);
       setResult(r);
-      toast.success(`已清理 ${fmt(r.deleted ?? 0)} 条未引用流量`);
+      toast.success(tfNow("traffic.i053", "已清理 {deleted} 条未引用流量", { deleted: fmt(r.deleted ?? 0) }));
       onChanged();
       await load();
     } catch (e) {
-      toast.error(`清理失败：${(e as Error).message}`);
+      toast.error(tfNow("traffic.i054", "清理失败：{message}", { message: (e as Error).message }));
     } finally {
       setRunning(false);
     }
@@ -138,28 +143,31 @@ export function TrafficRetentionDialog({
         <DialogContent className="sm:max-w-[560px]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <TimerResetIcon className="size-4 text-primary" /> 流量保留策略
-              <Badge variant={enabled ? "secondary" : "outline"}>{enabled ? "已开启" : "关闭"}</Badge>
+              <TimerResetIcon className="size-4 text-primary" /> {tfNow("traffic.i089", "流量保留策略")}
+              <Badge variant={enabled ? "secondary" : "outline"}>
+                {enabled ? tfNow("llm.poolOn", "已开启") : tfNow("common.off", "关闭")}
+              </Badge>
             </DialogTitle>
             <DialogDescription>
-              只清理超过保留期限、且未被漏洞证据 / 回归 spec / 探索图引用的流量；受保护流量永不删除。
+              {tfNow("traffic.i090", "只清理超过保留期限、且未被漏洞证据 / 回归 spec / 探索图引用的流量；受保护流量永不删除。")}
             </DialogDescription>
           </DialogHeader>
 
           <div className="flex flex-col gap-4 text-sm">
             <div className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
               <div className="flex items-center gap-2 font-medium text-foreground">
-                <ShieldCheckIcon className="size-3.5 text-emerald-500" /> 保护集 fail-closed
+                <ShieldCheckIcon className="size-3.5 text-emerald-500" /> {tfNow("traffic.i091", "保护集 fail-closed")}
               </div>
               <p className="mt-1.5">
-                清理前从 PostgreSQL 读取 evidence snapshot、finding regression、finding 时间线和探索图引用；
-                读取失败会直接中止本轮，不会在保护集为空时误删。
+                {tfNow("traffic.i092", "清理前从 PostgreSQL 读取 evidence snapshot、finding regression、finding 时间线和探索图引用；读取失败会直接中止本轮，不会在保护集为空时误删。")}
               </p>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
               <label className="flex flex-col gap-1.5">
-                <span className="text-muted-foreground text-xs">保留天数（0=关闭，最多 3650）</span>
+                <span className="text-muted-foreground text-xs">
+                  {tfNow("traffic.i055", "保留天数（0=关闭，最多 3650）")}
+                </span>
                 <Input
                   type="number"
                   min={0}
@@ -171,16 +179,16 @@ export function TrafficRetentionDialog({
                 />
               </label>
               <Button variant="outline" onClick={() => void saveDays()} disabled={loading || saving}>
-                {saving ? <Loader2Icon className="animate-spin" /> : null} 保存策略
+                {saving ? <Loader2Icon className="animate-spin" /> : null} {tfNow("traffic.i093", "保存策略")}
               </Button>
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
-                ["总流量", status?.total ?? 0],
-                ["候选", status?.candidates ?? 0],
-                ["受保护", protectedCount],
-                ["可清理", deletable],
+                [tfNow("traffic.i056", "总流量"), status?.total ?? 0],
+                [tfNow("traffic.i057", "候选"), status?.candidates ?? 0],
+                [tfNow("traffic.i058", "受保护"), protectedCount],
+                [tfNow("traffic.i059", "可清理"), deletable],
               ].map(([label, value]) => (
                 <div key={String(label)} className="rounded-md border p-2.5">
                   <div className="text-muted-foreground text-[11px]">{label}</div>
@@ -190,18 +198,17 @@ export function TrafficRetentionDialog({
             </div>
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs">
-              <span>截止时间：{cutoffText(result?.cutoff || status?.cutoff || 0)}</span>
-              {result?.dry_run ? <Badge variant="outline">dry-run 预览</Badge> : null}
-              {result?.deleted != null ? <span>本次删除 {fmt(result.deleted)} 条</span> : null}
-              {result?.legacy_dirs ? <span>清理旧目录 {fmt(result.legacy_dirs)} 个</span> : null}
+              <span>{tfNow("traffic.i094", "截止时间：")}{cutoffText(result?.cutoff || status?.cutoff || 0)}</span>
+              {result?.dry_run ? <Badge variant="outline">{tfNow("traffic.i060", "dry-run 预览")}</Badge> : null}
+              {result?.deleted != null ? <span>{tfNow("traffic.i095", "本次删除")} {fmt(result.deleted)} {tfNow("traffic.totalUnit", "条")}</span> : null}
+              {result?.legacy_dirs ? <span>{tfNow("traffic.i096", "清理旧目录")} {fmt(result.legacy_dirs)} {tfNow("tasks.i716", "个")}</span> : null}
             </div>
 
             {enabled && deletable > 0 ? (
               <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
                 <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
                 <span>
-                  执行后会删除 SQLite 索引行、正文、FTS 与可回收 blob，并释放磁盘。该动作不可撤销；
-                  建议先点「预览」核对候选数与保护数。
+                  {tfNow("traffic.i097", "执行后会删除 SQLite 索引行、正文、FTS 与可回收 blob，并释放磁盘。该动作不可撤销；建议先点「预览」核对候选数与保护数。")}
                 </span>
               </div>
             ) : null}
@@ -209,14 +216,14 @@ export function TrafficRetentionDialog({
 
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => void preview()} disabled={loading || previewing || saving}>
-              {previewing ? <Loader2Icon className="animate-spin" /> : null} 预览
+              {previewing ? <Loader2Icon className="animate-spin" /> : null} {tfNow("traffic.i087", "预览")}
             </Button>
             <Button
               variant="destructive"
               onClick={() => setConfirmOpen(true)}
               disabled={loading || running || saving || !enabled || deletable <= 0}
             >
-              {running ? <Loader2Icon className="animate-spin" /> : null} 执行清理
+              {running ? <Loader2Icon className="animate-spin" /> : null} {tfNow("traffic.i098", "执行清理")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -225,15 +232,14 @@ export function TrafficRetentionDialog({
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>执行不可逆的流量清理？</AlertDialogTitle>
+            <AlertDialogTitle>{tfNow("traffic.i061", "执行不可逆的流量清理？")}</AlertDialogTitle>
             <AlertDialogDescription>
-              将删除 {fmt(deletable)} 条超过 {days} 天且未被引用的流量。受保护的 {fmt(protectedCount)} 条不会删除。
-              删除后无法恢复，但已绑定到漏洞的证据快照会保留。
+              {tfNow("traffic.i099", "将删除")} {fmt(deletable)} {tfNow("traffic.i100", "条超过")} {days} {tfNow("traffic.i101", "天且未被引用的流量。受保护的")} {fmt(protectedCount)} {tfNow("traffic.i102", "条不会删除。删除后无法恢复，但已绑定到漏洞的证据快照会保留。")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void execute()}>确认清理</AlertDialogAction>
+            <AlertDialogCancel>{tfNow("common.cancel", "取消")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void execute()}>{tfNow("traffic.i062", "确认清理")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

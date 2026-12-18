@@ -6,11 +6,7 @@
 
 import * as React from "react";
 
-import {
-  LOCALE_DEFAULT,
-  normalizeLocale,
-  type LocaleKey,
-} from "@/lib/i18n/core";
+import { LOCALE_DEFAULT, type LocaleKey, normalizeLocale } from "@/lib/i18n/core";
 import { setLocaleCookie } from "@/scripts/locale-boot";
 
 const EVENT = "pojun-locale-change";
@@ -42,6 +38,9 @@ export function useLocaleState() {
     applyDom(next);
     setLocaleState(next);
     window.dispatchEvent(new Event(EVENT));
+    // 全量 i18n 后，大量展示文案在非组件模块（lib/*、模块级常量、tfNow）按当前
+    // cookie 求值；整页重载保证它们随新语言重新求值，不会出现中英混杂。
+    window.location.reload();
   }, []);
 
   return { locale, setLocale };

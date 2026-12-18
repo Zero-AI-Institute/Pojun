@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import type { ChainItem, Target } from "@/lib/chain-model";
 import { modeLabel, promptScopeLabel } from "@/lib/chain-model";
 import { EFFORT_LEVELS, fromStore, toStore } from "@/lib/effort";
+import { tfNow } from "@/lib/i18n/now";
 import type {
   AgentPromptChain as AgentPromptChainData,
   PromptChainMCP,
@@ -40,18 +41,12 @@ export function Kv({ rows }: { rows: [string, React.ReactNode][] }) {
 }
 
 /** 分组详情共用的成员列表：成员状态与顺序都来自模型，不各自解释接口数据。 */
-export function MemberList({
-  item,
-  onSelect,
-}: {
-  item: ChainItem;
-  onSelect: (id: string) => void;
-}) {
+export function MemberList({ item, onSelect }: { item: ChainItem; onSelect: (id: string) => void }) {
   const kids = item.children ?? [];
   if (kids.length === 0) return null;
   return (
     <div>
-      <div className="mb-1.5 text-muted-foreground text-xs">成员 {kids.length} 项</div>
+      <div className="mb-1.5 text-muted-foreground text-xs">{tfNow("chain.i192", "成员")} {kids.length} {tfNow("common.items", "项")}</div>
       <div className="grid gap-0.5">
         {kids.map((c) => (
           <button
@@ -77,19 +72,24 @@ export function MemberList({
 function leadOf(seg: PromptChainSegment): string {
   switch (seg.kind) {
     case "profile_prompt":
-      return "用户自写的纯文本，分两层：配置默认（LLM 配置页）与本 Agent 覆盖（本页）。覆盖优先且不受继承开关限制；平台不解析变量，注入位置决定它出现在正文前、正文后还是替换正文。";
+      return tfNow(
+        "chain.i006",
+        "用户自写的纯文本，分两层：配置默认（LLM 配置页）与本 Agent 覆盖（本页）。覆盖优先且不受继承开关限制；平台不解析变量，注入位置决定它出现在正文前、正文后还是替换正文。",
+      );
     case "body":
       return seg.present
-        ? `提示词正文；来源：${seg.source_label || seg.source}，可在 Agent 设置中编辑。`
-        : "已被独立提示词替换；技能索引与代码硬尾巴仍然保留。";
+        ? tfNow("chain.i007", "提示词正文；来源：{source}，可在 Agent 设置中编辑。", {
+            source: seg.source_label || seg.source,
+          })
+        : tfNow("chain.i008", "已被独立提示词替换；技能索引与代码硬尾巴仍然保留。");
     case "skill_index":
-      return "宿主从已绑定 Skill 生成的速查块；只列名称与描述，正文按需加载。";
+      return tfNow("chain.i009", "宿主从已绑定 Skill 生成的速查块；只列名称与描述，正文按需加载。");
     case "host":
-      return "宿主按部署环境注入的本机工具清单；配置层不覆盖。";
+      return tfNow("chain.i010", "宿主按部署环境注入的本机工具清单；配置层不覆盖。");
     case "code_tail":
-      return "代码常量，UI 不可改；配置层不能越过硬边界。";
+      return tfNow("chain.i011", "代码常量，UI 不可改；配置层不能越过硬边界。");
     default:
-      return "只读投影；运行时段不展开正文。";
+      return tfNow("chain.i012", "只读投影；运行时段不展开正文。");
   }
 }
 
@@ -100,7 +100,7 @@ export function SegmentDetail({
   seg?: PromptChainSegment;
   onCopyText: (text: string, what: string) => void;
 }) {
-  if (!seg) return <p className="text-muted-foreground text-sm">（段不存在）</p>;
+  if (!seg) return <p className="text-muted-foreground text-sm">{tfNow("chain.i013", "（段不存在）")}</p>;
   const text = seg.text.replace(/^[\r\n]+/, "");
   // 配置了但未生效的独立提示词仍带原文：详情要能看出用户写了什么，同时如实标未生效。
   const showText = seg.available && text !== "" && (seg.present || seg.kind === "profile_prompt");
@@ -109,15 +109,18 @@ export function SegmentDetail({
       <p className="text-muted-foreground text-xs leading-relaxed">{leadOf(seg)}</p>
       <Kv
         rows={[
-          ["来源", seg.source_label || seg.source],
-          ["字符", seg.chars ? fmt(seg.chars) : "0"],
-          ["状态", seg.present ? "参与装配" : "未生效"],
+          [tfNow("shell.egress.sourcePrefix", "来源"), seg.source_label || seg.source],
+          [tfNow("chain.i014", "字符"), seg.chars ? fmt(seg.chars) : "0"],
+          [
+            tfNow("tasks.table.status", "状态"),
+            seg.present ? tfNow("chain.i015", "参与装配") : tfNow("chain.i016", "未生效"),
+          ],
         ]}
       />
-      {seg.gate && <p className="text-muted-foreground text-xs">门控：{seg.gate}</p>}
+      {seg.gate && <p className="text-muted-foreground text-xs">{tfNow("chain.i193", "门控：")}{seg.gate}</p>}
       {!seg.present && seg.reason && <p className="text-muted-foreground text-xs">{seg.reason}</p>}
       {!seg.present && seg.kind === "profile_prompt" && text !== "" && (
-        <p className="text-muted-foreground text-xs">以下为配置中的原文，本次装配未注入。</p>
+        <p className="text-muted-foreground text-xs">{tfNow("chain.i017", "以下为配置中的原文，本次装配未注入。")}</p>
       )}
       {showText && (
         <>
@@ -125,9 +128,12 @@ export function SegmentDetail({
             size="sm"
             variant="outline"
             className={cn("justify-self-start", copyCls)}
-            onClick={() => onCopyText(text, seg.present ? "这段提示词" : "配置原文")}
+            onClick={() =>
+              onCopyText(text, seg.present ? tfNow("chain.i018", "这段提示词") : tfNow("chain.i019", "配置原文"))
+            }
           >
-            <CopyIcon className="size-3.5" /> {seg.present ? "复制这段" : "复制原文"}
+            <CopyIcon className="size-3.5" />{" "}
+            {seg.present ? tfNow("chain.i020", "复制这段") : tfNow("chain.i021", "复制原文")}
           </Button>
           <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed">
             {text}
@@ -135,28 +141,22 @@ export function SegmentDetail({
         </>
       )}
       <p className="rounded-md border bg-muted/20 p-3 text-muted-foreground text-xs leading-relaxed">
-        只读投影：不连接 MCP、不含凭据；运行时段只显示注入位置与条件，不展开正文。
+        {tfNow("chain.i194", "只读投影：不连接 MCP、不含凭据；运行时段只显示注入位置与条件，不展开正文。")}
       </p>
     </div>
   );
 }
 
-export function DeferredDetail({
-  chain,
-  onSelect,
-}: {
-  chain: AgentPromptChainData;
-  onSelect: (id: string) => void;
-}) {
+export function DeferredDetail({ chain, onSelect }: { chain: AgentPromptChainData; onSelect: (id: string) => void }) {
   const seg = chain.segments.find((s) => s.kind === "deferred_tools");
   return (
     <div className="grid gap-3">
       <p className="text-muted-foreground text-xs leading-relaxed">
-        延迟工具的 schema 作为独立的第二 system 段随请求下发；静态视图不连接 MCP。
+        {tfNow("chain.i195", "延迟工具的 schema 作为独立的第二 system 段随请求下发；静态视图不连接 MCP。")}
       </p>
       {chain.tools.deferred_names.length > 0 && (
         <div>
-          <div className="mb-1.5 text-muted-foreground text-xs">延迟工具（{chain.tools.deferred_names.length}）</div>
+          <div className="mb-1.5 text-muted-foreground text-xs">{tfNow("chain.i196", "延迟工具（")}{chain.tools.deferred_names.length}）</div>
           <div className="flex flex-wrap gap-1">
             {chain.tools.deferred_names.map((name) => (
               <Badge key={name} variant="outline" className="px-1.5 py-0 font-mono text-xs">
@@ -173,7 +173,9 @@ export function DeferredDetail({
           onClick={() => onSelect(`seg:${seg.key}`)}
         >
           <span className="block truncate text-sm">{seg.title}</span>
-          <span className="mt-0.5 block text-muted-foreground text-xs">{seg.gate || seg.reason || "条件注入"}</span>
+          <span className="mt-0.5 block text-muted-foreground text-xs">
+            {seg.gate || seg.reason || tfNow("chain.i022", "条件注入")}
+          </span>
         </button>
       )}
     </div>
@@ -192,40 +194,73 @@ export function LLMDetail({
   const profileText = (profile?.text ?? "").replace(/^[\r\n]+|[\r\n]+$/g, "");
   const proof = `${chain.agent_key} → #${llm.profile_id ?? "?"} · ${llm.source_label} · ${llm.prompt_scope ?? "none"} · ${modeLabel(llm.prompt_mode)} · inherit ${llm.prompt_apply_inherited ? "on" : "off"} · ${fmt(llm.prompt_chars)}c`;
   const effortSource =
-    llm.effort_source === "override" ? "覆盖（本 Agent）" : llm.effort_source === "profile" ? "配置自身" : "未设置";
+    llm.effort_source === "override"
+      ? tfNow("chain.i023", "覆盖（本 Agent）")
+      : llm.effort_source === "profile"
+        ? tfNow("chain.i024", "配置自身")
+        : tfNow("llm.i101", "未设置");
   return (
     <div className="grid gap-3">
       <Kv
         rows={[
-          ["配置", `${llm.name || "未解析"}${llm.profile_id ? ` · #${llm.profile_id}` : ""}`],
-          ["模型", <span className="font-mono text-xs">{`${llm.format} · ${llm.model || "—"}`}</span>],
-          ["来源", llm.source_label],
           [
-            "独立提示词",
+            tfNow("mcp.i033", "配置"),
+            tfNow("chain.i025", "{name}{profileId}", {
+              name: llm.name || tfNow("ag.i147", "未解析"),
+              profileId: llm.profile_id ? ` · #${llm.profile_id}` : "",
+            }),
+          ],
+          [
+            tfNow("tasks.i110", "模型"),
+            <span className="font-mono text-xs">{`${llm.format} · ${llm.model || "—"}`}</span>,
+          ],
+          [tfNow("shell.egress.sourcePrefix", "来源"), llm.source_label],
+          [
+            tfNow("llm.i292", "独立提示词"),
             llm.prompt_scope === "agent_disabled"
-              ? "本 Agent 已关闭（不注入）"
-              : `${promptScopeLabel(llm.prompt_scope)} · ${modeLabel(llm.prompt_mode)} · ${fmt(llm.prompt_chars)} 字符 · ${llm.prompt_active ? "生效" : "未生效"}`,
+              ? tfNow("chain.i026", "本 Agent 已关闭（不注入）")
+              : tfNow("chain.i027", "{promptScope} · {promptMode} · {promptChars} 字符 · {promptActive}", {
+                  promptScope: promptScopeLabel(llm.prompt_scope),
+                  promptMode: modeLabel(llm.prompt_mode),
+                  promptChars: fmt(llm.prompt_chars),
+                  promptActive: llm.prompt_active ? tfNow("chain.i028", "生效") : tfNow("chain.i016", "未生效"),
+                }),
           ],
           [
-            "配置默认",
-            `${modeLabel(llm.default_prompt_mode ?? "")} · ${fmt(llm.default_prompt_chars ?? 0)} 字符 · 继承开关${llm.prompt_apply_inherited ? "开" : "关"}`,
+            tfNow("llm.i102", "配置默认"),
+            tfNow("chain.i029", "{defaultPromptMode} · {defaultPromptChars} 字符 · 继承开关{promptApplyInherited}", {
+              defaultPromptMode: modeLabel(llm.default_prompt_mode ?? ""),
+              defaultPromptChars: fmt(llm.default_prompt_chars ?? 0),
+              promptApplyInherited: llm.prompt_apply_inherited ? tfNow("chain.i030", "开") : tfNow("llm.i294", "关"),
+            }),
           ],
-          ["思考强度", `${llm.effort || "未设置"}（${effortSource}）`],
+          [
+            tfNow("chain.i031", "思考强度"),
+            tfNow("chain.i032", "{effort}（{effortsource}）", {
+              effort: llm.effort || tfNow("llm.i101", "未设置"),
+              effortsource: effortSource,
+            }),
+          ],
         ]}
       />
       <p className="text-muted-foreground text-xs leading-relaxed">
-        独立提示词分两层：<b>配置默认</b>在 LLM 配置页编辑，只在绑定或开启「继承时也生效」时注入；
-        <b>本 Agent 覆盖</b>在下方编辑，始终优先，且不受继承开关限制。
+        {tfNow("chain.i197", "独立提示词分两层：")}<b>{tfNow("llm.i102", "配置默认")}</b>{tfNow("chain.i198", "在 LLM配置页编辑，只在绑定或开启「继承时也生效」时注入；")}
+        <b>{tfNow("chain.i033", "本 Agent 覆盖")}</b>{tfNow("chain.i199", "在下方编辑，始终优先，且不受继承开关限制。")}
       </p>
       <p className="text-muted-foreground text-xs leading-relaxed">
-        静态视图：按预览 / 显式绑定 / 全局激活解析；任务链与会话 pin 下运行时可能使用别的配置。
+        {tfNow("chain.i200", "静态视图：按预览 / 显式绑定 / 全局激活解析；任务链与会话 pin 下运行时可能使用别的配置。")}
       </p>
       {profile && !profile.present && profile.reason && (
         <p className="text-muted-foreground text-xs">{profile.reason}</p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" className={copyCls} onClick={() => onCopyText(proof, "解析证明")}>
-          <CopyIcon className="size-3.5" /> 复制证明串
+        <Button
+          size="sm"
+          variant="outline"
+          className={copyCls}
+          onClick={() => onCopyText(proof, tfNow("chain.i034", "解析证明"))}
+        >
+          <CopyIcon className="size-3.5" /> {tfNow("chain.i201", "复制证明串")}
         </Button>
         <code
           className="min-w-0 flex-1 truncate rounded-md border bg-muted/30 px-2 py-1 font-mono text-muted-foreground text-xs"
@@ -237,7 +272,9 @@ export function LLMDetail({
       {profileText && (
         <>
           <p className="text-muted-foreground text-xs">
-            {profile?.present ? "已进入装配的独立提示词原文" : "配置中的原文，本次装配未注入"}
+            {profile?.present
+              ? tfNow("chain.i035", "已进入装配的独立提示词原文")
+              : tfNow("chain.i036", "配置中的原文，本次装配未注入")}
           </p>
           <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed">
             {profileText}
@@ -248,29 +285,39 @@ export function LLMDetail({
   );
 }
 
-const SKILL_STATE_LABEL = { described: "有描述", name_only: "仅名称（预算用尽）", absent: "不在速查块" } as const;
+const SKILL_STATE_LABEL = {
+  described: tfNow("chain.i037", "有描述"),
+  name_only: tfNow("chain.i038", "仅名称（预算用尽）"),
+  absent: tfNow("chain.i039", "不在速查块"),
+} as const;
 
 export function SkillDetail({ skill }: { skill?: PromptChainSkill }) {
-  if (!skill) return <p className="text-muted-foreground text-sm">（Skill 不存在）</p>;
+  if (!skill) return <p className="text-muted-foreground text-sm">{tfNow("chain.i040", "（Skill 不存在）")}</p>;
   return (
     <div className="grid gap-3">
       <p className="text-muted-foreground text-xs leading-relaxed">
-        Skill 是按需加载的能力包：速查块只列名称与描述，正文在模型需要时按名加载。
+        {tfNow("chain.i202", "Skill 是按需加载的能力包：速查块只列名称与描述，正文在模型需要时按名加载。")}
       </p>
       <Kv
         rows={[
-          ["速查块", SKILL_STATE_LABEL[skill.index_state] ?? "不在速查块"],
-          ["MCP 门控", skill.mcp_gated.length ? skill.mcp_gated.join("、") : "无"],
-          ["绑定", skill.in_index ? "已绑定 · 进速查" : "已绑定 · 索引外"],
+          [tfNow("chain.i041", "速查块"), SKILL_STATE_LABEL[skill.index_state] ?? tfNow("chain.i039", "不在速查块")],
+          [
+            tfNow("chain.i042", "MCP 门控"),
+            skill.mcp_gated.length ? skill.mcp_gated.join("、") : tfNow("common.none", "无"),
+          ],
+          [
+            tfNow("chain.i043", "绑定"),
+            skill.in_index ? tfNow("chain.i044", "已绑定 · 进速查") : tfNow("chain.i045", "已绑定 · 索引外"),
+          ],
         ]}
       />
       {skill.description ? (
         <div>
-          <div className="mb-1.5 text-muted-foreground text-xs">描述全文</div>
+          <div className="mb-1.5 text-muted-foreground text-xs">{tfNow("chain.i046", "描述全文")}</div>
           <p className="text-sm leading-relaxed">{skill.description}</p>
         </div>
       ) : (
-        <p className="text-muted-foreground text-xs">（无描述）</p>
+        <p className="text-muted-foreground text-xs">{tfNow("ag.noDesc", "（无描述）")}</p>
       )}
     </div>
   );
@@ -280,17 +327,15 @@ export function ToolsDetail({ chain }: { chain: AgentPromptChainData }) {
   return (
     <div className="grid gap-3">
       <p className="text-muted-foreground text-xs leading-relaxed">
-        工具 schema 不进入 system 文本，随请求单独下发；延迟工具走第二 system 段。
+        {tfNow("chain.i203", "工具 schema 不进入 system 文本，随请求单独下发；延迟工具走第二 system 段。")}
       </p>
-      <ToolGroup name="内置" items={chain.tools.builtin} />
-      <ToolGroup name="自定义" items={chain.tools.custom} />
-      <ToolGroup name="流量" items={chain.tools.traffic} />
+      <ToolGroup name={tfNow("ag.builtin", "内置")} items={chain.tools.builtin} />
+      <ToolGroup name={tfNow("ag.custom", "自定义")} items={chain.tools.custom} />
+      <ToolGroup name={tfNow("traffic.title", "流量")} items={chain.tools.traffic} />
       <ToolGroup name="Shell" items={chain.tools.shell} />
       {chain.tools.deferred_names.length > 0 && (
         <div>
-          <div className="mb-1.5 text-muted-foreground text-xs">
-            延迟 schema（{chain.tools.deferred_names.length}）
-          </div>
+          <div className="mb-1.5 text-muted-foreground text-xs">{tfNow("chain.i204", "延迟 schema（")}{chain.tools.deferred_names.length}）</div>
           <p className="font-mono text-muted-foreground text-xs leading-relaxed">
             {chain.tools.deferred_names.join("、")}
           </p>
@@ -307,7 +352,7 @@ function ToolLine({ item }: { item: PromptChainTool }) {
         <span className="font-mono text-sm">{item.key}</span>
         {item.deferred && (
           <Badge variant="outline" className="px-1.5 py-0 text-xs">
-            延迟 schema
+            {tfNow("chain.i205", "延迟 schema")}
           </Badge>
         )}
         {item.gate && (
@@ -338,22 +383,30 @@ function ToolGroup({ name, items }: { name: string; items: PromptChainTool[] }) 
 }
 
 export function MCPDetail({ mcp }: { mcp?: PromptChainMCP }) {
-  if (!mcp) return <p className="text-muted-foreground text-sm">（MCP 不存在）</p>;
-  const health = mcp.health === "ok" ? "健康" : mcp.health === "failed" ? "上次失败" : "未检查";
+  if (!mcp) return <p className="text-muted-foreground text-sm">{tfNow("chain.i047", "（MCP 不存在）")}</p>;
+  const health =
+    mcp.health === "ok"
+      ? tfNow("chain.i048", "健康")
+      : mcp.health === "failed"
+        ? tfNow("chain.i049", "上次失败")
+        : tfNow("mcp.i007", "未检查");
   return (
     <div className="grid gap-3">
       <Kv
         rows={[
           ["transport", mcp.transport],
-          ["健康", health],
-          ["工具", `${mcp.tool_count} 个`],
-          ["缓存", mcp.cache_stale ? "可能过期" : "新鲜"],
+          [tfNow("chain.i048", "健康"), health],
+          [tfNow("nav.tools", "工具"), tfNow("chain.i050", "{toolCount} 个", { toolCount: mcp.tool_count })],
+          [
+            tfNow("chain.i051", "缓存"),
+            mcp.cache_stale ? tfNow("chain.i052", "可能过期") : tfNow("chain.i053", "新鲜"),
+          ],
         ]}
       />
       <p className="text-muted-foreground text-xs leading-relaxed">
-        模式 {mcp.mode}
-        {mcp.skill ? ` · 随 Skill「${mcp.skill}」解锁` : ""}；只读缓存，不连接。
-        {mcp.last_error ? ` 上次错误：${mcp.last_error}` : ""}
+        {tfNow("icept.i085", "模式")} {mcp.mode}
+        {mcp.skill ? tfNow("chain.i054", " · 随 Skill「{skill}」解锁", { skill: mcp.skill }) : ""}{tfNow("chain.i206", "；只读缓存，不连接。")}
+        {mcp.last_error ? tfNow("chain.i055", " 上次错误：{lastError}", { lastError: mcp.last_error }) : ""}
       </p>
       <ul className="grid gap-0.5">
         {mcp.tools.map((t) => (
@@ -384,32 +437,34 @@ export function ModelDetail({
     const t = it.target;
     if (t.kind === "segment") {
       const seg = chain.segments.find((s) => s.key === t.key);
-      if (!seg || !seg.available) return "〔运行时才有，未采集〕";
+      if (!seg || !seg.available) return tfNow("chain.i056", "〔运行时才有，未采集〕");
       const line = seg.text.replace(/^\s+/, "").split("\n")[0]?.trim();
-      return line || `（${fmt(seg.chars)} 字符）`;
+      return line || tfNow("chain.i057", "（{chars} 字符）", { chars: fmt(seg.chars) });
     }
     if (t.kind === "code") {
       const first = chain.segments
         .filter((s) => s.kind === "code_tail" && s.present && s.available)
         .map((s) => s.text.replace(/^\s+/, "").split("\n")[0]?.trim())
         .find(Boolean);
-      return first || `〔代码常量 · ${fmt(it.chars ?? 0)} 字符〕`;
+      return first || tfNow("chain.i058", "〔代码常量 · {chars} 字符〕", { chars: fmt(it.chars ?? 0) });
     }
-    if (t.kind === "runtime") return "〔运行时才有，未采集〕";
+    if (t.kind === "runtime") return tfNow("chain.i056", "〔运行时才有，未采集〕");
     return it.note;
   };
   return (
     <div className="grid gap-3">
       <Kv
         rows={[
-          ["system", `${fmt(chain.totals.chars)} 字符`],
-          ["tokens", `约 ${fmt(chain.totals.est_tokens)}`],
-          ["tools", `${chain.tools.total} 个`],
-          ["第二 system", "条件注入"],
+          ["system", tfNow("chain.i059", "{chars} 字符", { chars: fmt(chain.totals.chars) })],
+          ["tokens", tfNow("chain.i060", "约 {estTokens}", { estTokens: fmt(chain.totals.est_tokens) })],
+          ["tools", tfNow("chain.i061", "{total} 个", { total: chain.tools.total })],
+          [tfNow("chain.i062", "第二 system"), tfNow("chain.i022", "条件注入")],
         ]}
       />
       <div>
-        <div className="mb-1.5 text-muted-foreground text-xs">装配结果预览 · 点击定位到该段</div>
+        <div className="mb-1.5 text-muted-foreground text-xs">
+          {tfNow("chain.i063", "装配结果预览 · 点击定位到该段")}
+        </div>
         <div className="overflow-hidden rounded-md border">
           {ordered.map((it) => (
             <button
@@ -427,7 +482,7 @@ export function ModelDetail({
         </div>
       </div>
       <Button size="sm" variant="outline" className={cn("justify-self-start", copyCls)} onClick={onCopyStatic}>
-        <CopyIcon className="size-3.5" /> 复制静态提示词
+        <CopyIcon className="size-3.5" /> {tfNow("chain.i207", "复制静态提示词")}
       </Button>
       {chain.warnings.length > 0 && (
         <ul className="list-disc pl-5 text-muted-foreground text-xs">
@@ -441,13 +496,13 @@ export function ModelDetail({
 }
 
 export function ExcludedToolDetail({ tool }: { tool?: { key: string; reason: string } }) {
-  if (!tool) return <p className="text-muted-foreground text-sm">（工具不存在）</p>;
+  if (!tool) return <p className="text-muted-foreground text-sm">{tfNow("chain.i064", "（工具不存在）")}</p>;
   return (
     <Kv
       rows={[
-        ["工具", <span className="font-mono text-xs">{tool.key}</span>],
-        ["状态", "未进入本次请求"],
-        ["原因", tool.reason],
+        [tfNow("nav.tools", "工具"), <span className="font-mono text-xs">{tool.key}</span>],
+        [tfNow("tasks.table.status", "状态"), tfNow("chain.i065", "未进入本次请求")],
+        [tfNow("chain.i066", "原因"), tool.reason],
       ]}
     />
   );
@@ -460,9 +515,9 @@ function choiceOf(scope?: string): PromptChoice {
 }
 
 const PROMPT_CHOICE_LABEL: Record<PromptChoice, string> = {
-  inherit: "继承配置默认（无覆盖）",
-  override: "本 Agent 覆盖",
-  disabled: "不注入（仅本 Agent）",
+  inherit: tfNow("chain.i067", "继承配置默认（无覆盖）"),
+  override: tfNow("chain.i033", "本 Agent 覆盖"),
+  disabled: tfNow("chain.i068", "不注入（仅本 Agent）"),
 };
 
 export function ConfigActions({
@@ -526,7 +581,7 @@ export function ConfigActions({
     try {
       if (!value) await api.deleteAgentEffortOverride(chain.agent_key, pid);
       else await api.setAgentEffortOverride(chain.agent_key, pid, value);
-      toast.success("已更新思考强度覆盖（下一次模型调用生效）");
+      toast.success(tfNow("chain.i069", "已更新思考强度覆盖（下一次模型调用生效）"));
       onReload();
     } catch (e) {
       toast.error((e as Error).message);
@@ -539,11 +594,15 @@ export function ConfigActions({
     if (!pid) return;
     if (choice === "override") {
       if (!prompt.trim()) {
-        toast.error("覆盖需要非空正文；要关闭本 Agent 的注入请选择「不注入」");
+        toast.error(tfNow("chain.i070", "覆盖需要非空正文；要关闭本 Agent 的注入请选择「不注入」"));
         return;
       }
       if (chain.prompt_max_runes > 0 && Array.from(prompt).length > chain.prompt_max_runes) {
-        toast.error(`独立提示词过长（上限 ${chain.prompt_max_runes} 字符）`);
+        toast.error(
+          tfNow("chain.i071", "独立提示词过长（上限 {promptMaxRunes} 字符）", {
+            promptMaxRunes: chain.prompt_max_runes,
+          }),
+        );
         return;
       }
     }
@@ -551,13 +610,22 @@ export function ConfigActions({
     try {
       if (choice === "inherit") {
         await api.deleteAgentPromptOverride(chain.agent_key, pid);
-        toast.success(`已恢复继承配置默认（仅 ${chain.agent_key} × ${chain.llm.name || `#${pid}`}）`);
+        toast.success(
+          tfNow("chain.i072", "已恢复继承配置默认（仅 {agentKey} × {pid}）", {
+            agentKey: chain.agent_key,
+            pid: chain.llm.name || `#${pid}`,
+          }),
+        );
       } else if (choice === "disabled") {
         await api.setAgentPromptOverride(chain.agent_key, pid, "", "");
-        toast.success(`已关闭 ${chain.agent_key} 的独立提示词（其它 Agent 不受影响）`);
+        toast.success(
+          tfNow("chain.i073", "已关闭 {agentKey} 的独立提示词（其它 Agent 不受影响）", { agentKey: chain.agent_key }),
+        );
       } else {
         await api.setAgentPromptOverride(chain.agent_key, pid, prompt, mode);
-        toast.success(`已保存 ${chain.agent_key} 的覆盖（不影响其它 Agent）`);
+        toast.success(
+          tfNow("chain.i074", "已保存 {agentKey} 的覆盖（不影响其它 Agent）", { agentKey: chain.agent_key }),
+        );
       }
       setDirty(false);
       onReload();
@@ -571,12 +639,20 @@ export function ConfigActions({
   if (!pid) {
     return (
       <p className="rounded-md border bg-muted/20 p-3 text-muted-foreground text-xs">
-        未解析到 LLM 配置，没有可在这里修改的项。
+        {tfNow("chain.i208", "未解析到 LLM 配置，没有可在这里修改的项。")}
       </p>
     );
   }
 
-  const defaultDesc = `配置默认：${chain.llm.default_prompt_chars ?? 0} 字符 · ${modeLabel(chain.llm.default_prompt_mode ?? "")} · 继承开关${chain.llm.prompt_apply_inherited ? "开" : "关"}`;
+  const defaultDesc = tfNow(
+    "chain.i075",
+    "配置默认：{defaultPromptChars} 字符 · {defaultPromptMode} · 继承开关{promptApplyInherited}",
+    {
+      defaultPromptChars: chain.llm.default_prompt_chars ?? 0,
+      defaultPromptMode: modeLabel(chain.llm.default_prompt_mode ?? ""),
+      promptApplyInherited: chain.llm.prompt_apply_inherited ? tfNow("chain.i030", "开") : tfNow("llm.i294", "关"),
+    },
+  );
   const saveDisabled =
     busy ||
     (choice === "inherit" && scopeOnChain === "inherit") ||
@@ -585,15 +661,15 @@ export function ConfigActions({
 
   return (
     <div className="mb-3.5 grid gap-3 rounded-md border p-3">
-      <div className="text-sm">可配置 · 下一次模型调用生效</div>
+      <div className="text-sm">{tfNow("chain.i076", "可配置 · 下一次模型调用生效")}</div>
       {chain.llm.source === "preview_override" && (
         <p className="-mt-2 text-muted-foreground text-xs">
-          预览：保存会写入（{chain.agent_key} × {chain.llm.name || `#${pid}`}）的覆盖，不改变配置默认。
+          {tfNow("chain.i209", "预览：保存会写入（")}{chain.agent_key} × {chain.llm.name || `#${pid}`}{tfNow("chain.i210", "）的覆盖，不改变配置默认。")}
         </p>
       )}
       {showPromptSurface && (
         <label className="grid gap-1 text-muted-foreground text-xs">
-          思考强度覆盖（{chain.agent_key} × 本配置）
+          {tfNow("chain.i211", "思考强度覆盖（")}{chain.agent_key} {tfNow("chain.i212", "× 本配置）")}
           <select
             className="h-7 max-w-full rounded-md border bg-background px-1.5 text-foreground text-xs focus-visible:ring-2 focus-visible:ring-foreground"
             value={fromStore(chain.llm.effort_source === "override" ? (chain.llm.effort ?? "") : "")}
@@ -610,27 +686,27 @@ export function ConfigActions({
       )}
       {showPromptSurface && (
         <p className="text-muted-foreground text-xs">
-          当前生效：{chain.llm.effort || "未设置"}（
+          {tfNow("prox.i042", "当前生效：")}{chain.llm.effort || tfNow("llm.i101", "未设置")}（
           {chain.llm.effort_source === "override"
-            ? "overrides 覆盖"
+            ? tfNow("chain.i077", "overrides 覆盖")
             : chain.llm.effort_source === "profile"
-              ? "配置自身"
-              : "未设置"}
+              ? tfNow("chain.i024", "配置自身")
+              : tfNow("llm.i101", "未设置")}
           ）
         </p>
       )}
       {showPromptSurface && (
         <details className="rounded-md border bg-background/60 p-2" open={surface?.kind === "profile_prompt"}>
           <summary className="cursor-pointer text-muted-foreground text-xs">
-            独立提示词（{chain.agent_key} × {chain.llm.name || "配置"} #{pid}）
+            {tfNow("chain.i213", "独立提示词（")}{chain.agent_key} × {chain.llm.name || tfNow("mcp.i033", "配置")} #{pid}）
             <span className="ml-1">· {promptScopeLabel(chain.llm.prompt_scope)}</span>
           </summary>
           <div className="mt-2 grid gap-2">
             <p className="text-muted-foreground text-xs leading-relaxed">
-              {defaultDesc}。本页只写<b>本 Agent</b> 的覆盖；配置默认请到 LLM 配置页编辑。
+              {defaultDesc}{tfNow("chain.i214", "。本页只写")}<b>{tfNow("chain.i078", "本 Agent")}</b> {tfNow("chain.i215", "的覆盖；配置默认请到 LLM 配置页编辑。")}
             </p>
             <label className="grid gap-1 text-muted-foreground text-xs">
-              本 Agent 的选择
+              {tfNow("chain.i216", "本 Agent 的选择")}
               <select
                 className="h-7 max-w-full rounded-md border bg-background px-1.5 text-foreground text-xs focus-visible:ring-2 focus-visible:ring-foreground"
                 value={choice}
@@ -647,12 +723,12 @@ export function ConfigActions({
             </label>
             {choice === "inherit" && (
               <p className="text-muted-foreground text-xs leading-relaxed">
-                本 Agent 不设覆盖，按现有规则使用配置默认（显式绑定总生效；任务链/全局看「继承时也生效」）。
+                {tfNow("chain.i217", "本 Agent 不设覆盖，按现有规则使用配置默认（显式绑定总生效；任务链/全局看「继承时也生效」）。")}
               </p>
             )}
             {choice === "disabled" && (
               <p className="text-muted-foreground text-xs leading-relaxed">
-                本 Agent 不注入该配置的独立提示词；其它 Agent 的默认与覆盖都不受影响。
+                {tfNow("chain.i218", "本 Agent 不注入该配置的独立提示词；其它 Agent 的默认与覆盖都不受影响。")}
               </p>
             )}
             {choice === "override" && (
@@ -660,7 +736,7 @@ export function ConfigActions({
                 <textarea
                   className="min-h-24 w-full resize-y rounded-md border bg-background px-2 py-1.5 font-mono text-xs leading-relaxed focus-visible:ring-2 focus-visible:ring-foreground"
                   value={prompt}
-                  placeholder="纯文本，不做模板变量渲染"
+                  placeholder={tfNow("chain.i079", "纯文本，不做模板变量渲染")}
                   onChange={(e) => {
                     setPrompt(e.target.value);
                     setDirty(true);
@@ -675,17 +751,17 @@ export function ConfigActions({
                       setDirty(true);
                     }}
                   >
-                    <option value="prepend">prepend（正文最前）</option>
-                    <option value="append">append（硬尾之前）</option>
-                    <option value="replace">replace（替换正文）</option>
+                    <option value="prepend">{tfNow("chain.i080", "prepend（正文最前）")}</option>
+                    <option value="append">{tfNow("chain.i081", "append（硬尾之前）")}</option>
+                    <option value="replace">{tfNow("chain.i082", "replace（替换正文）")}</option>
                   </select>
                   <span className="ml-auto font-mono tabular-nums">
                     {Array.from(prompt).length}
-                    {chain.prompt_max_runes > 0 ? ` / ${chain.prompt_max_runes}` : ""} 字符
+                    {chain.prompt_max_runes > 0 ? ` / ${chain.prompt_max_runes}` : ""} {tfNow("chain.i014", "字符")}
                   </span>
                 </div>
                 <p className="text-muted-foreground text-[11px] leading-relaxed">
-                  覆盖优先于配置默认，且不受「继承时也生效」限制；只作用于当前 Agent。
+                  {tfNow("chain.i219", "覆盖优先于配置默认，且不受「继承时也生效」限制；只作用于当前 Agent。")}
                 </p>
               </>
             )}
@@ -696,10 +772,10 @@ export function ConfigActions({
               onClick={() => void savePrompt()}
             >
               {choice === "inherit"
-                ? "恢复继承（删除覆盖）"
+                ? tfNow("chain.i083", "恢复继承（删除覆盖）")
                 : choice === "disabled"
-                  ? "保存为不注入"
-                  : "保存本 Agent 覆盖"}
+                  ? tfNow("chain.i084", "保存为不注入")
+                  : tfNow("chain.i085", "保存本 Agent 覆盖")}
             </button>
           </div>
         </details>

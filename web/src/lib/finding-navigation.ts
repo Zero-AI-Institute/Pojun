@@ -1,3 +1,4 @@
+import { tfNow } from "./i18n/now.ts";
 // 漏洞详情页的入口链接与返回目标。
 //
 // 任务内的「发现 / 复测」进入详情时带 context_task（后端据此校验继承漏洞的
@@ -11,11 +12,7 @@ export interface FindingBackTarget {
   label: string;
 }
 
-export function findingDetailHref(
-  findingId: string,
-  contextTaskId?: string,
-  contextTab?: FindingContextTab,
-): string {
+export function findingDetailHref(findingId: string, contextTaskId?: string, contextTab?: FindingContextTab): string {
   const params = new URLSearchParams({ id: findingId });
   if (contextTaskId) {
     params.set("context_task", contextTaskId);
@@ -26,12 +23,12 @@ export function findingDetailHref(
 
 export function findingBackTarget(contextTaskId?: string, contextTab?: string): FindingBackTarget {
   if (!contextTaskId) {
-    return { href: "/function/findings", label: "返回发现列表" };
+    return { href: "/function/findings", label: tfNow("lib.i013", "返回发现列表") };
   }
   const tab: FindingContextTab = contextTab === "retests" ? "retests" : "findings";
   const params = new URLSearchParams({ id: contextTaskId, tab });
   return {
     href: `/function/tasks/detail?${params.toString()}`,
-    label: tab === "retests" ? "返回任务复测" : "返回任务发现",
+    label: tab === "retests" ? tfNow("lib.i014", "返回任务复测") : tfNow("lib.i015", "返回任务发现"),
   };
 }

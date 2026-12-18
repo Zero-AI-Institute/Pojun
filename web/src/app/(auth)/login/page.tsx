@@ -4,18 +4,19 @@ import { useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
-import { LanguageSwitcher } from "@/components/console/language-switcher";
 import { AlertTriangle, ShieldHalf } from "lucide-react";
 
+import { LanguageSwitcher } from "@/components/console/language-switcher";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
-import { useT } from "@/lib/i18n/i18n-provider";
-import { withBase } from "@/lib/base-path";
 import { auth } from "@/lib/auth";
+import { withBase } from "@/lib/base-path";
+import { useT } from "@/lib/i18n/i18n-provider";
+import { tfNow } from "@/lib/i18n/now";
 
 // 认证页防指纹约定（公网部署场景）：
 //   1. 文案与结构不出现产品名、不引用 /logo.png（图片哈希最容易被测绘）；
@@ -85,9 +86,12 @@ export default function LoginPage() {
     if (err.status === 429) return err.message || t("auth.login.rateLimited");
     if (err.status === 503) return err.message || t("auth.login.mfaUnavailable");
     if (mfaStage) {
-      return err.status === 401 ? err.message || t("auth.login.wrongCode") : err.message || tf("auth.login.verifyFailed", "验证失败，请稍后再试");
+      return err.status === 401
+        ? err.message || t("auth.login.wrongCode")
+        : err.message || tf("auth.login.verifyFailed", "验证失败，请稍后再试");
     }
-    if (err.status === 403 && err.message.includes("未初始化")) return t("auth.login.notInitialized");
+    if (err.status === 403 && err.message.includes(tfNow("shell.i001", "未初始化")))
+      return t("auth.login.notInitialized");
     if (err.status === 401) return t("auth.login.wrongCredentials");
     return err.message || tf("auth.login.failed", "登录失败，请稍后再试");
   }
@@ -123,7 +127,9 @@ export default function LoginPage() {
 
     const payload = recoveryMode ? { recovery_code: recoveryCode.trim() } : { code: code.trim() };
     if (recoveryMode ? !payload.recovery_code : !/^\d{6}$/.test(payload.code ?? "")) {
-      setError(recoveryMode ? tf("auth.login.needRecovery", "请输入恢复码") : tf("auth.login.needTotp", "请输入 6 位验证码"));
+      setError(
+        recoveryMode ? tf("auth.login.needRecovery", "请输入恢复码") : tf("auth.login.needTotp", "请输入 6 位验证码"),
+      );
       return;
     }
     setLoading(true);
@@ -219,7 +225,9 @@ export default function LoginPage() {
             {stage === "password" ? (
               <>
                 <div className="space-y-1.5">
-                  <Label htmlFor="username" className="text-muted-foreground text-xs">{t("auth.login.username")}</Label>
+                  <Label htmlFor="username" className="text-muted-foreground text-xs">
+                    {t("auth.login.username")}
+                  </Label>
                   <Input
                     id="username"
                     value="POJUN"
@@ -228,7 +236,9 @@ export default function LoginPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="password" className="text-muted-foreground text-xs">{t("auth.login.password")}</Label>
+                  <Label htmlFor="password" className="text-muted-foreground text-xs">
+                    {t("auth.login.password")}
+                  </Label>
                   <div className="relative">
                     <Input
                       id="password"
@@ -299,9 +309,7 @@ export default function LoginPage() {
                     />
                   )}
                   <p className="text-muted-foreground text-xs">
-                    {recoveryMode
-                      ? t("auth.login.recoveryHint")
-                      : t("auth.login.totpHint")}
+                    {recoveryMode ? t("auth.login.recoveryHint") : t("auth.login.totpHint")}
                   </p>
                 </div>
                 <div className="flex items-center justify-between text-xs">
@@ -330,9 +338,7 @@ export default function LoginPage() {
                 </div>
               </>
             )}
-            {error && (
-              <p className="animate-in fade-in slide-in-from-top-1 text-destructive text-sm">{error}</p>
-            )}
+            {error && <p className="animate-in fade-in slide-in-from-top-1 text-destructive text-sm">{error}</p>}
             <Button
               type="submit"
               className="h-10 w-full font-medium tracking-wide transition-all duration-200 hover:shadow-md"
@@ -359,9 +365,7 @@ export default function LoginPage() {
           </form>
         </div>
 
-        <p className="mt-6 text-center text-muted-foreground/60 text-xs">
-          {t("auth.login.restricted")}
-        </p>
+        <p className="mt-6 text-center text-muted-foreground/60 text-xs">{t("auth.login.restricted")}</p>
       </div>
 
       <Dialog open={termsOpen} onOpenChange={setTermsOpen}>
@@ -378,24 +382,36 @@ export default function LoginPage() {
             className="max-h-[55vh] space-y-4 overflow-y-auto px-6 py-5 text-muted-foreground text-sm leading-relaxed"
           >
             <p>
-              本系统仅供授权人员在合法授权范围内开展安全评估工作。登录即表示您确认已理解并接受以下约束：
+              {tfNow(
+                "shell.i150",
+                "本系统仅供授权人员在合法授权范围内开展安全评估工作。登录即表示您确认已理解并接受以下约束：",
+              )}
             </p>
             <ul className="ml-5 list-disc space-y-2">
               <li>
-                仅可对**已获得明确书面授权**的目标开展测试；对任何未授权系统发起扫描、探测或利用均属违规乃至违法行为；
+                {tfNow(
+                  "shell.i151",
+                  "仅可对**已获得明确书面授权**的目标开展测试；对任何未授权系统发起扫描、探测或利用均属违规乃至违法行为；",
+                )}
               </li>
               <li>
-                本系统具备在服务器上执行命令的能力——请妥善保管访问凭据，凭据泄露等同于服务器控制权泄露；
+                {tfNow(
+                  "shell.i152",
+                  "本系统具备在服务器上执行命令的能力——请妥善保管访问凭据，凭据泄露等同于服务器控制权泄露；",
+                )}
               </li>
               <li>
-                系统内置拦截与审批机制用于降低误操作风险，但不构成对使用合法性的担保；使用产生的全部法律责任由使用者自行承担；
+                {tfNow(
+                  "shell.i153",
+                  "系统内置拦截与审批机制用于降低误操作风险，但不构成对使用合法性的担保；使用产生的全部法律责任由使用者自行承担；",
+                )}
               </li>
-              <li>严禁利用本系统从事任何违反所在国家或地区法律法规的活动。</li>
+              <li>{tfNow("shell.i002", "严禁利用本系统从事任何违反所在国家或地区法律法规的活动。")}</li>
             </ul>
           </div>
           <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 rounded-b-xl px-6 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-muted-foreground text-xs">
-              {readToEnd ? "您已浏览全部条款" : "请将条款滚动至底部后再确认"}
+              {readToEnd ? tfNow("shell.i003", "您已浏览全部条款") : tfNow("shell.i004", "请将条款滚动至底部后再确认")}
             </p>
             <DialogClose asChild>
               <Button

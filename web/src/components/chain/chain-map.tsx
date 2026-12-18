@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { layoutSchematic, schematicInputFromModel } from "@/lib/chain-schematic";
+import { tfNow } from "@/lib/i18n/now";
 import { cn } from "@/lib/utils";
 
 import { StatusWord } from "./chain-status";
@@ -93,11 +94,13 @@ export function ChainMap({ pc }: { pc: PromptChainController }) {
       {!g ? (
         <div className="h-64" aria-hidden="true" />
       ) : g.mode === "one" ? (
-        <p className="p-3 text-muted-foreground text-sm">舞台太窄（小于 520px），关系图不提供，请使用清单。</p>
+        <p className="p-3 text-muted-foreground text-sm">
+          {tfNow("chain.i106", "舞台太窄（小于 520px），关系图不提供，请使用清单。")}
+        </p>
       ) : (
         <div
           role="group"
-          aria-label="装配关系图"
+          aria-label={tfNow("chain.i107", "装配关系图")}
           className="relative"
           style={{ height: g.h, width: g.w }}
           onKeyDown={onKeyDown}
@@ -162,7 +165,7 @@ export function ChainMap({ pc }: { pc: PromptChainController }) {
               style={{ left: g.boundary.x, top: g.boundary.y, width: g.boundary.w }}
             >
               <span className="h-px flex-1 bg-border" />
-              <span className="whitespace-nowrap">以下由代码固定</span>
+              <span className="whitespace-nowrap">{tfNow("chain.i108", "以下由代码固定")}</span>
               <span className="h-px flex-1 bg-border" />
             </div>
           )}
@@ -175,7 +178,9 @@ export function ChainMap({ pc }: { pc: PromptChainController }) {
             // focusId 可能指向清单成员（如 MCP 告警点「查看」得到的 mcp:2），它不在
             // 关系图节点里；此时若不回退，整张图没有一个 tabIndex=0，Tab 直接跳过。
             const focusTarget =
-              pc.focusId && g.nodes.some((x) => x.id === pc.focusId) ? pc.focusId : (model.items[0]?.id ?? g.nodes[0]?.id);
+              pc.focusId && g.nodes.some((x) => x.id === pc.focusId)
+                ? pc.focusId
+                : (model.items[0]?.id ?? g.nodes[0]?.id);
             const focusable = focusTarget === n.id;
             const borderWidth = n.id === "model" ? "border-[3px]" : selected ? "border-2" : "border";
             const borderStyle = n.id === "model" ? "border-double" : n.col === "out" ? "border-dashed" : "";

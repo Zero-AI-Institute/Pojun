@@ -43,6 +43,7 @@ import type {
 } from "@/lib/types";
 import { useT } from "@/lib/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
+import { displayBuiltinZh } from "@/lib/i18n/builtin-labels";
 
 // ── chart constants ───────────────────────────────────────────────────────────
 
@@ -917,7 +918,7 @@ export default function DashboardPage() {
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-[11px]">{f.vulnclass}</span>
+                      <span className="font-semibold text-[11px]">{displayBuiltinZh(f.vulnclass)}</span>
                       {f.task_description && (
                         <span className="truncate text-[10px] text-muted-foreground">{f.task_description}</span>
                       )}
@@ -1166,7 +1167,7 @@ export default function DashboardPage() {
                   >
                     <div className="min-w-0">
                       <div className="font-medium text-[10px]">{p.tool_name}</div>
-                      <div className="text-[9px] text-muted-foreground">{p.agent_name}</div>
+                      <div className="text-[9px] text-muted-foreground">{displayBuiltinZh(p.agent_name)}</div>
                     </div>
                     <ArrowUpRightIcon className="size-3 shrink-0 text-amber-400" />
                   </Link>

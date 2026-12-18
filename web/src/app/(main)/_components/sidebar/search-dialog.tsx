@@ -122,10 +122,12 @@ export function SearchDialog() {
     groupBy(items).map(({ group, items: groupItems }, index) => (
       <React.Fragment key={group}>
         {index > 0 && <CommandSeparator />}
-        <CommandGroup heading={(() => {
+        <CommandGroup
+          heading={(() => {
             const src = searchItems.find((i) => i.group === group);
             return src ? tf(src.groupKey, src.group) : group;
-          })()}>
+          })()}
+        >
           {groupItems.map((item) => {
             const l = localized(item);
             return (

@@ -5,16 +5,21 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { ArrowLeftIcon, ArrowUpRightIcon, ChevronLeftIcon, ChevronRightIcon, FileDownIcon, ShieldAlertIcon } from "lucide-react";
-import { Spinner } from "@/components/ui/spinner";
+import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FileDownIcon,
+  ShieldAlertIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
-import { CopyButton } from "@/components/copy-button";
-import { FindingRetestPanel } from "@/components/finding-retest-panel";
 import { ArtifactDataViewerDialog } from "@/components/artifact-data-viewer";
-import { ZoomableImageDialog } from "@/components/zoomable-image-dialog";
-import { FindingTrafficPanel } from "@/components/finding-traffic-panel";
+import { CopyButton } from "@/components/copy-button";
 import { EvidenceView } from "@/components/evidence-view";
+import { FindingRetestPanel } from "@/components/finding-retest-panel";
+import { FindingTrafficPanel } from "@/components/finding-traffic-panel";
 import { Markdown } from "@/components/markdown";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -24,10 +29,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ZoomableImageDialog } from "@/components/zoomable-image-dialog";
 import { api } from "@/lib/api";
 import { findingBackTarget } from "@/lib/finding-navigation";
 import { useT } from "@/lib/i18n/i18n-provider";
+import { displayBuiltinZh } from "@/lib/i18n/builtin-labels";
+import { tfNow } from "@/lib/i18n/now";
 import { statusMeta } from "@/lib/status";
 import type { Finding, FindingRegressionResponse, FindingStatus, Severity, TaskArtifact } from "@/lib/types";
 
@@ -46,11 +55,20 @@ function FindingRegressionCard({ findingId, readOnly }: { findingId: string; rea
   React.useEffect(() => {
     let alive = true;
     setLoading(true);
-    api.findingRegression(findingId)
-      .then((r) => { if (alive) setData(r); })
-      .catch(() => { if (alive) setData(null); })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
+    api
+      .findingRegression(findingId)
+      .then((r) => {
+        if (alive) setData(r);
+      })
+      .catch(() => {
+        if (alive) setData(null);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [findingId]);
 
   const reg = data?.regression ?? null;
@@ -61,9 +79,9 @@ function FindingRegressionCard({ findingId, readOnly }: { findingId: string; rea
     try {
       const r = await api.checkFindingRegression(findingId, allowWrite);
       setResult({ verdict: r.verdict, note: r.note, status: r.status });
-      toast.success(`回归检查：${r.verdict}`);
+      toast.success(tfNow("findings.i021", "回归检查：{verdict}", { verdict: r.verdict }));
     } catch (e) {
-      toast.error(`回归检查失败：${(e as Error).message}`);
+      toast.error(tfNow("findings.i022", "回归检查失败：{message}", { message: (e as Error).message }));
     } finally {
       setChecking(false);
     }
@@ -72,34 +90,45 @@ function FindingRegressionCard({ findingId, readOnly }: { findingId: string; rea
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-sm">确定性回归检查</CardTitle>
+        <CardTitle className="text-sm">{tfNow("findings.i023", "确定性回归检查")}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
-        {loading ? <p className="text-muted-foreground text-sm">加载中…</p> : null}
+        {loading ? <p className="text-muted-foreground text-sm">{tfNow("common.loading", "加载中…")}</p> : null}
         {!loading && !reg ? (
           <p className="text-muted-foreground text-sm">
-            该漏洞没有可重放的 proof 流量（或验证未通过），未生成回归 spec。需要回归时请先绑定 proof 流量并重新上报。
+            {tfNow("findings.i102", "该漏洞没有可重放的 proof 流量（或验证未通过），未生成回归 spec。需要回归时请先绑定 proof 流量并重新上报。")}
           </p>
         ) : null}
         {reg ? (
           <>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <Badge variant="outline">{reg.assertion}</Badge>
-              <code className="truncate font-mono">{reg.method} {reg.url}</code>
-              {reg.last_verdict ? <Badge variant={reg.last_verdict === "pass" ? "secondary" : "destructive"}>{reg.last_verdict}</Badge> : null}
+              <code className="truncate font-mono">
+                {reg.method} {reg.url}
+              </code>
+              {reg.last_verdict ? (
+                <Badge variant={reg.last_verdict === "pass" ? "secondary" : "destructive"}>{reg.last_verdict}</Badge>
+              ) : null}
             </div>
             {reg.last_note ? <p className="text-muted-foreground text-xs">{reg.last_note}</p> : null}
             <div className="flex flex-wrap items-center gap-3">
               {!safe ? (
                 <label className="flex items-center gap-2 text-xs">
                   <input type="checkbox" checked={allowWrite} onChange={(e) => setAllowWrite(e.target.checked)} />
-                  允许重放状态变更请求（{reg.method}）
+                  {tfNow("findings.i103", "允许重放状态变更请求（")}{reg.method}）
                 </label>
               ) : null}
-              <Button size="sm" variant="outline" disabled={checking || readOnly || (!safe && !allowWrite)} onClick={() => void runCheck()}>
-                {checking ? "检查中…" : "运行回归检查"}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={checking || readOnly || (!safe && !allowWrite)}
+                onClick={() => void runCheck()}
+              >
+                {checking ? tfNow("findings.i024", "检查中…") : tfNow("findings.i025", "运行回归检查")}
               </Button>
-              {readOnly ? <span className="text-muted-foreground text-xs">继承漏洞只读</span> : null}
+              {readOnly ? (
+                <span className="text-muted-foreground text-xs">{tfNow("findings.i026", "继承漏洞只读")}</span>
+              ) : null}
             </div>
             {result ? (
               <p className={result.verdict === "pass" ? "text-xs text-emerald-600" : "text-xs text-destructive"}>
@@ -175,10 +204,12 @@ function FindingDetailInner() {
       try {
         const updated = await api.setFindingSeverity(id, next);
         setFinding(updated);
-        toast.success(`严重等级已改为「${statusMeta("severity", next).label}」`);
+        toast.success(
+          tfNow("findings.i027", "严重等级已改为「{label}」", { label: statusMeta("severity", next).label }),
+        );
       } catch (e) {
         setFinding((cur) => (cur ? { ...cur, severity: prev } : cur));
-        toast.error(`更新失败：${(e as Error).message}`);
+        toast.error(tfNow("findings.i028", "更新失败：{message}", { message: (e as Error).message }));
       }
     },
     [finding, id],
@@ -192,10 +223,12 @@ function FindingDetailInner() {
       try {
         const updated = await api.setFindingStatus(id, next);
         setFinding(updated);
-        toast.success(`处理状态已改为「${statusMeta("finding", next).label}」`);
+        toast.success(
+          tfNow("findings.i029", "处理状态已改为「{label}」", { label: statusMeta("finding", next).label }),
+        );
       } catch (e) {
         setFinding((cur) => (cur ? { ...cur, status: prev } : cur));
-        toast.error(`更新失败：${(e as Error).message}`);
+        toast.error(tfNow("findings.i028", "更新失败：{message}", { message: (e as Error).message }));
       }
     },
     [finding, id],
@@ -204,7 +237,9 @@ function FindingDetailInner() {
   if (!finding) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-        <p className="text-muted-foreground">{loaded ? tf("fd.notFound", "未找到发现 {id}", { id }) : t("common.loading")}</p>
+        <p className="text-muted-foreground">
+          {loaded ? tf("fd.notFound", "未找到发现 {id}", { id }) : t("common.loading")}
+        </p>
         {loaded && (
           <Button asChild variant="outline">
             <Link href={backTarget.href}>
@@ -216,7 +251,7 @@ function FindingDetailInner() {
     );
   }
 
-  const title = finding.name || finding.vulnclass || t("findings.unclassified");
+  const title = finding.name || displayBuiltinZh(finding.vulnclass) || t("findings.unclassified");
 
   return (
     <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
@@ -242,20 +277,21 @@ function FindingDetailInner() {
               setExporting(true);
               try {
                 await api.downloadFindingDocx(finding.id);
-                toast.success("Word 已开始下载（含证据附件，文件较大请稍候）");
+                toast.success(tfNow("findings.i030", "Word 已开始下载（含证据附件，文件较大请稍候）"));
               } catch (e) {
-                toast.error(`导出失败：${(e as Error).message}`);
+                toast.error(tfNow("findings.i031", "导出失败：{message}", { message: (e as Error).message }));
               } finally {
                 setExporting(false);
               }
             }}
           >
-            {exporting ? <Spinner data-icon="inline-start" /> : <FileDownIcon />} {exporting ? t("fd.exporting") : t("fd.exportWord")}
+            {exporting ? <Spinner data-icon="inline-start" /> : <FileDownIcon />}{" "}
+            {exporting ? t("fd.exporting") : t("fd.exportWord")}
           </Button>
           <StatusBadge domain="severity" value={finding.severity} dot />
           <StatusBadge domain="finding" value={finding.status} dot />
           {finding.inherited && finding.source_task_id && (
-            <Badge variant="outline">来源任务 #{finding.source_task_id} · 只读</Badge>
+            <Badge variant="outline">{tfNow("findings.i104", "来源任务 #")}{finding.source_task_id} {tfNow("findings.i105", "· 只读")}</Badge>
           )}
         </div>
         <TabsList>
@@ -281,10 +317,7 @@ function FindingDetailInner() {
               </Card>
               {/* 现场截图（v0.4.9）：关键照片在详情页直接可见，不用翻 Word。
                   只展示 finding_id 归属本漏洞的图片附件。 */}
-              <FindingShots
-                taskId={finding.task_id ? String(finding.task_id) : contextTaskId}
-                findingId={String(id)}
-              />
+              <FindingShots taskId={finding.task_id ? String(finding.task_id) : contextTaskId} findingId={String(id)} />
               <Card>
                 <CardHeader>
                   <CardTitle className="text-sm">{t("fd.evidencePoc")}</CardTitle>
@@ -301,7 +334,9 @@ function FindingDetailInner() {
               <Card>
                 <CardHeader className="flex-row items-center justify-between">
                   <CardTitle className="text-sm">{t("fd.report")}</CardTitle>
-                  {finding.report && <CopyButton text={finding.report} successMessage="已复制详细报告" />}
+                  {finding.report && (
+                    <CopyButton text={finding.report} successMessage={tfNow("findings.i018", "已复制详细报告")} />
+                  )}
                 </CardHeader>
                 <CardContent>
                   {finding.report_stale ? (
@@ -390,7 +425,7 @@ function FindingDetailInner() {
                 {/* 漏洞类型 */}
                 <FieldRow label={t("fd.fieldType")}>
                   {finding.vulnclass ? (
-                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{finding.vulnclass}</code>
+                    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{displayBuiltinZh(finding.vulnclass)}</code>
                   ) : (
                     <span className="text-muted-foreground">—</span>
                   )}
@@ -427,7 +462,7 @@ function FindingDetailInner() {
                       <ArrowUpRightIcon className="size-3 shrink-0" />
                     </Link>
                   ) : (
-                    <span className="text-muted-foreground">—（任务已删除）</span>
+                    <span className="text-muted-foreground">{tfNow("findings.i032", "—（任务已删除）")}</span>
                   )}
                 </FieldRow>
 
@@ -458,7 +493,6 @@ export default function FindingDetailPage() {
   );
 }
 
-
 // FindingShots 漏洞现场截图（v0.4.9 起；v0.4.15 交互重做）：默认折叠，
 // 缩略图走服务端缩略图（原图太大，一次加载几十张会破图），悬停放大、
 // 点击弹层看细节；下载在弹层里单独给按钮。
@@ -486,18 +520,14 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
   const isDoc = (a: TaskArtifact) =>
     ["document", "spreadsheet", "presentation", "pdf"].includes(a.kind) ||
     /\.(docx?|xlsx?|pptx?|pdf|odt|ods|odp|csv|rtf)$/i.test(a.name);
-  const own = all.filter(
-    (a) => String(a.finding_id ?? "") === findingId && (a.kind === "image" || isDoc(a)),
-  );
+  const own = all.filter((a) => String(a.finding_id ?? "") === findingId && (a.kind === "image" || isDoc(a)));
   const [dataPreview, setDataPreview] = React.useState<TaskArtifact | null>(null);
   const dataOwn = own.filter((a) => a.kind === "data" || a.kind === "log");
   const images = own.filter((a) => a.kind === "image");
   const docs = own.filter((a) => a.kind !== "image" && isDoc(a));
   // 本漏洞已归属但不是可视证据的附件（JSON/日志/HTML），空态时要说清楚，
   // 避免用户误以为“这个漏洞什么都没留下”。
-  const otherOwn = all.filter(
-    (a) => String(a.finding_id ?? "") === findingId && a.kind !== "image" && !isDoc(a),
-  );
+  const otherOwn = all.filter((a) => String(a.finding_id ?? "") === findingId && a.kind !== "image" && !isDoc(a));
   // 可供挑选的任务级证据（未归属的图片/文档）。
   const candidates = all.filter((a) => !a.finding_id && (a.kind === "image" || isDoc(a)));
   const thumbUrl = (id: number) => `${api.artifactUrl(taskId!, id)}?thumb=1`;
@@ -528,7 +558,7 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
       for (const id of pickSelected) {
         await api.updateTaskArtifact(taskId, id, Number(findingId));
       }
-      toast.success(`已把 ${pickSelected.length} 项证据归属到本漏洞`);
+      toast.success(tfNow("findings.i033", "已把 {length} 项证据归属到本漏洞", { length: pickSelected.length }));
       setPickSelected([]);
       setPickerOpen(false);
       load();
@@ -547,11 +577,11 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
     <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
       <DialogContent className="max-w-5xl">
         <DialogHeader>
-          <DialogTitle className="text-base">{t("fd.pickFromTask")}（归属到本漏洞）</DialogTitle>
+          <DialogTitle className="text-base">{t("fd.pickFromTask")}{tfNow("findings.i106", "（归属到本漏洞）")}</DialogTitle>
         </DialogHeader>
         {candidates.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            任务里没有未归属的图片或文档。到任务总览「证据附件」可以先把其他漏洞的图改回任务级，或等待 worker 继续取证。
+            {tfNow("findings.i107", "任务里没有未归属的图片或文档。到任务总览「证据附件」可以先把其他漏洞的图改回任务级，或等待 worker 继续取证。")}
           </p>
         ) : (
           <>
@@ -570,15 +600,18 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
                       className="absolute top-1.5 left-1.5 z-10 size-4 accent-primary"
                       checked={checked}
                       onChange={() =>
-                        setPickSelected((cur) =>
-                          cur.includes(a.id) ? cur.filter((x) => x !== a.id) : [...cur, a.id],
-                        )
+                        setPickSelected((cur) => (cur.includes(a.id) ? cur.filter((x) => x !== a.id) : [...cur, a.id]))
                       }
                     />
                     <span className="flex aspect-[4/3] items-center justify-center bg-muted/40">
                       {a.kind === "image" ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={thumbUrl(a.id)} alt={a.note || a.name} loading="lazy" className="h-full w-full object-cover" />
+                        <img
+                          src={thumbUrl(a.id)}
+                          alt={a.note || a.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
                       ) : a.preview_state === "ready" ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -589,7 +622,9 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
                         />
                       ) : (
                         <span className="p-2 text-center text-[11px] text-muted-foreground">
-                          {a.preview_state === "pending" ? "预览生成中…" : "暂无预览"}
+                          {a.preview_state === "pending"
+                            ? tfNow("findings.i034", "预览生成中…")
+                            : tfNow("findings.i035", "暂无预览")}
                         </span>
                       )}
                     </span>
@@ -602,13 +637,13 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
               })}
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground text-xs">已选 {pickSelected.length} 项</span>
+              <span className="text-muted-foreground text-xs">{tfNow("findings.i108", "已选")} {pickSelected.length} {tfNow("common.items", "项")}</span>
               <div className="flex gap-2">
                 <Button size="sm" variant="ghost" onClick={() => setPickSelected([])}>
-                  清空
+                  {tfNow("traffic.i001", "清空")}
                 </Button>
                 <Button size="sm" disabled={picking || pickSelected.length === 0} onClick={() => void applyPick()}>
-                  {picking ? "保存中…" : "归属到本漏洞"}
+                  {picking ? tfNow("common.saving", "保存中…") : tfNow("findings.i036", "归属到本漏洞")}
                 </Button>
               </div>
             </div>
@@ -625,14 +660,16 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
           <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm text-muted-foreground">
             <span>
               {otherOwn.length > 0
-                ? `本漏洞有 ${otherOwn.length} 个数据/日志附件，但没有可预览的图片或文档。`
-                : "本漏洞暂无专属截图或文档。"}
-              任务级证据（目标首页、批次照片等）请到任务总览的「证据附件」查看，也可以直接从任务证据里挑选后归属到本漏洞。
+                ? tfNow("findings.i037", "本漏洞有 {length} 个数据/日志附件，但没有可预览的图片或文档。", {
+                    length: otherOwn.length,
+                  })
+                : tfNow("findings.i038", "本漏洞暂无专属截图或文档。")}
+              {tfNow("findings.i109", "任务级证据（目标首页、批次照片等）请到任务总览的「证据附件」查看，也可以直接从任务证据里挑选后归属到本漏洞。")}
             </span>
             <div className="flex items-center gap-2">
               {dataOwn.length > 0 ? (
                 <Button size="sm" variant="default" onClick={() => setDataPreview(dataOwn[0])}>
-                  查看数据（{dataOwn.length}）
+                  {tfNow("findings.i110", "查看数据（")}{dataOwn.length}）
                 </Button>
               ) : (
                 <Button
@@ -666,7 +703,7 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
             {tf("fd.sceneEvidenceN", "现场证据（{n}）", { n: own.length })}
             <span className="font-normal text-muted-foreground text-xs">
               {" "}
-              · 仅显示归属本漏洞的图片与文档（图片 {images.length} / 文档 {docs.length}）
+              {tfNow("findings.i111", "· 仅显示归属本漏洞的图片与文档（图片")} {images.length} {tfNow("findings.i112", "/ 文档")} {docs.length}）
             </span>
             <Button
               size="sm"
@@ -688,19 +725,23 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
         {dataOwn.length > 0 && (
           <CardContent className="flex flex-col gap-2 border-t pt-4">
             <div className="text-muted-foreground text-xs">
-              数据证据（{dataOwn.length}）：点「查看数据」在线阅读（JSON/CSV 转表格），或下载原件。
+              {tfNow("findings.i113", "数据证据（")}{dataOwn.length}{tfNow("findings.i114", "）：点「查看数据」在线阅读（JSON/CSV 转表格），或下载原件。")}
             </div>
             <div className="flex flex-col divide-y rounded border">
               {dataOwn.map((a) => (
                 <div key={a.id} className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
-                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">数据</span>
-                  <span className="min-w-0 flex-1 truncate" title={a.note || a.name}>{a.name}</span>
+                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">
+                    {tfNow("findings.i039", "数据")}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate" title={a.note || a.name}>
+                    {a.name}
+                  </span>
                   <span className="shrink-0 text-muted-foreground text-xs">{(a.size_bytes / 1024).toFixed(0)}KB</span>
                   <Button size="sm" variant="outline" onClick={() => setDataPreview(a)}>
-                    查看数据
+                    {tfNow("findings.i115", "查看数据")}
                   </Button>
                   <Button size="sm" variant="ghost" asChild>
-                    <a href={`${api.artifactUrl(taskId!, a.id)}?download=1`}>下载</a>
+                    <a href={`${api.artifactUrl(taskId!, a.id)}?download=1`}>{tfNow("findings.i040", "下载")}</a>
                   </Button>
                 </div>
               ))}
@@ -721,7 +762,7 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
                   >
                     {broken[a.id] ? (
                       <span className="flex h-full w-full flex-col items-center justify-center gap-1 p-2 text-center text-[11px] text-muted-foreground">
-                        无法预览
+                        {tfNow("findings.i116", "无法预览")}
                         <span className="line-clamp-2 break-all">{a.name}</span>
                       </span>
                     ) : (
@@ -747,12 +788,12 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
                   const ready = a.preview_state === "ready" && (a.preview_pages ?? 0) > 0;
                   const stateText =
                     a.preview_state === "pending"
-                      ? "预览生成中…"
+                      ? tfNow("findings.i034", "预览生成中…")
                       : a.preview_state === "failed"
-                        ? "预览失败"
+                        ? tfNow("findings.i041", "预览失败")
                         : a.preview_state === "skipped"
-                          ? "未生成预览"
-                          : "点击生成预览";
+                          ? tfNow("findings.i042", "未生成预览")
+                          : tfNow("findings.i043", "点击生成预览");
                   return (
                     <button
                       key={a.id}
@@ -778,7 +819,8 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
                       )}
                       <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/60 px-1.5 py-0.5 text-[10px] text-white">
                         {docLabel(a)}
-                        {ready ? ` · ${a.preview_pages} 页` : ""} · {a.name}
+                        {ready ? tfNow("findings.i044", " · {previewPages} 页", { previewPages: a.preview_pages }) : ""}{" "}
+                        · {a.name}
                       </span>
                     </button>
                   );
@@ -804,7 +846,11 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
         title={docPreview?.artifact.note || docPreview?.artifact.name || ""}
         description={
           docPreview
-            ? `${docPreview.artifact.name} · 第 ${docPreview.page} / ${docPreview.artifact.preview_pages ?? 0} 页`
+            ? tfNow("findings.i045", "{name} · 第 {page} / {previewPages} 页", {
+                name: docPreview.artifact.name,
+                page: docPreview.page,
+                previewPages: docPreview.artifact.preview_pages ?? 0,
+              })
             : ""
         }
         downloadUrl={docPreview ? downloadUrl(docPreview.artifact.id) : ""}
@@ -817,7 +863,7 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
                 disabled={docPreview.page <= 1}
                 onClick={() => setDocPreview((cur) => (cur ? { ...cur, page: cur.page - 1 } : cur))}
               >
-                <ChevronLeftIcon className="size-3.5" /> 上一页
+                <ChevronLeftIcon className="size-3.5" /> {tfNow("shell.i023", "上一页")}
               </Button>
               <Button
                 size="sm"
@@ -825,7 +871,7 @@ function FindingShots({ taskId, findingId }: { taskId?: string; findingId: strin
                 disabled={docPreview.page >= (docPreview.artifact.preview_pages ?? 1)}
                 onClick={() => setDocPreview((cur) => (cur ? { ...cur, page: cur.page + 1 } : cur))}
               >
-                下一页 <ChevronRightIcon className="size-3.5" />
+                {tfNow("shell.i024", "下一页")} <ChevronRightIcon className="size-3.5" />
               </Button>
             </div>
           ) : null

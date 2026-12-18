@@ -31,6 +31,11 @@ services:
     # 镜像在 GHCR 与 Docker Hub 双源发布；默认走 GHCR（发布工作流必然推送），
     # 需要换源时用 POJUN_IMAGE 覆盖。
     image: ${POJUN_IMAGE:-ghcr.io/chu0119/pojun}:${POJUN_TAG:-latest}
+    # docker compose up -d --build 可直接从源码构建（镜像内完成前端导出+Go 编译）；
+    # 不加 --build 时仍按上面的 image 拉取发布版。
+    build:
+      context: .
+      dockerfile: Dockerfile
     depends_on:
       postgres:
         condition: service_healthy

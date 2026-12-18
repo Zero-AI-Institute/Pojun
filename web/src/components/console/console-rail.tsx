@@ -6,13 +6,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import logo from "@/assets/logo.png";
-
 import { api } from "@/lib/api";
 import { withBase } from "@/lib/base-path";
+import { useT } from "@/lib/i18n/i18n-provider";
 
 import { CONSOLE_DOMAINS, domainForPath } from "./console-nav";
 import { useNavLabels } from "./use-nav-labels";
-import { useT } from "@/lib/i18n/i18n-provider";
 
 export function ConsoleRail() {
   const pathname = usePathname();

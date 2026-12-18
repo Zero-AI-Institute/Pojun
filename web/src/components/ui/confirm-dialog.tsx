@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { tfNow } from "@/lib/i18n/now";
 
 import {
   AlertDialog,
@@ -113,13 +114,13 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel ref={cancelRef} onClick={() => settle(false)}>
-              {view?.cancelText ?? "取消"}
+              {view?.cancelText ?? tfNow("common.cancel", "取消")}
             </AlertDialogCancel>
             <AlertDialogAction
               variant={destructive ? "destructive-solid" : "default"}
               onClick={() => settle(true)}
             >
-              {view?.confirmText ?? "确定"}
+              {view?.confirmText ?? tfNow("shell.i146", "确定")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -130,6 +131,6 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
 
 export function useConfirm(): ConfirmFn {
   const ctx = React.useContext(ConfirmContext);
-  if (!ctx) throw new Error("useConfirm 必须在 ConfirmProvider 内使用（根布局已挂载）");
+  if (!ctx) throw new Error(tfNow("shell.i147", "useConfirm 必须在 ConfirmProvider 内使用（根布局已挂载）"));
   return ctx;
 }

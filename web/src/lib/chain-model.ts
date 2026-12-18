@@ -8,6 +8,8 @@
 //
 // 本文件是纯函数，不依赖 React 与 DOM；node --experimental-strip-types 可直接测试。
 
+import { tfNow } from "./i18n/now.ts";
+
 import type { AgentPromptChain, PromptChainMCP, PromptChainSegment, PromptChainSkill } from "./types";
 
 export type ItemState = "active" | "inactive" | "runtime" | "attention" | "error";
@@ -75,11 +77,11 @@ export interface ChainModel {
 }
 
 export const GROUP_LABEL: Record<ItemGroup, string> = {
-  source: "来源 · 配置与绑定",
-  system: "system 提示词 · 自上而下拼接",
-  sidecar: "随请求下发 · 不在上面这段 system 文本里",
-  result: "结果",
-  excluded: "未进入本次请求",
+  source: tfNow("chain.i129", "来源 · 配置与绑定"),
+  system: tfNow("chain.i130", "system 提示词 · 自上而下拼接"),
+  sidecar: tfNow("chain.i131", "随请求下发 · 不在上面这段 system 文本里"),
+  result: tfNow("prox.i163", "结果"),
+  excluded: tfNow("chain.i065", "未进入本次请求"),
 };
 
 /** 描述的第一个语义单元：到第一个句号、分号或换行。不按字符切。 */
@@ -93,24 +95,24 @@ export function firstSemanticUnit(text: string): string {
 export function modeLabel(mode: string): string {
   switch (mode) {
     case "prepend":
-      return "正文最前";
+      return tfNow("chain.i132", "正文最前");
     case "append":
-      return "正文之后";
+      return tfNow("chain.i133", "正文之后");
     case "replace":
-      return "替换正文";
+      return tfNow("chain.i134", "替换正文");
     default:
-      return "未配置";
+      return tfNow("dashboard.notConfigured", "未配置");
   }
 }
 
 export function effortSourceLabel(source?: string): string {
   switch (source) {
     case "override":
-      return "覆盖（本 Agent）";
+      return tfNow("chain.i023", "覆盖（本 Agent）");
     case "profile":
-      return "配置自身";
+      return tfNow("chain.i024", "配置自身");
     default:
-      return "未设置";
+      return tfNow("llm.i101", "未设置");
   }
 }
 
@@ -118,26 +120,26 @@ export function effortSourceLabel(source?: string): string {
 export function promptScopeLabel(scope?: string): string {
   switch (scope) {
     case "agent_override":
-      return "本 Agent 覆盖";
+      return tfNow("chain.i033", "本 Agent 覆盖");
     case "agent_disabled":
-      return "本 Agent 已关闭";
+      return tfNow("chain.i135", "本 Agent 已关闭");
     case "profile_default":
-      return "配置默认 · 生效";
+      return tfNow("chain.i136", "配置默认 · 生效");
     case "profile_default_inactive":
-      return "配置默认 · 未生效";
+      return tfNow("chain.i137", "配置默认 · 未生效");
     default:
-      return "未配置";
+      return tfNow("dashboard.notConfigured", "未配置");
   }
 }
 
 function healthWord(m: PromptChainMCP): string {
   switch (m.health) {
     case "ok":
-      return "健康";
+      return tfNow("chain.i048", "健康");
     case "failed":
-      return "上次失败";
+      return tfNow("chain.i049", "上次失败");
     default:
-      return "未检查";
+      return tfNow("mcp.i007", "未检查");
   }
 }
 
@@ -145,14 +147,24 @@ function healthState(m: PromptChainMCP): ItemState {
   return m.health === "ok" ? "active" : "attention";
 }
 
-const NOTE_PREFIXES = ["静态视图中的出口代理地址", "该 Agent 未绑定 LLM 配置", "故障转移兜底已开启", "流量捕获未开启"];
+const NOTE_PREFIXES = [
+  tfNow("chain.i138", "静态视图中的出口代理地址"),
+  tfNow("chain.i139", "该 Agent 未绑定 LLM 配置"),
+  tfNow("chain.i140", "故障转移兜底已开启"),
+  tfNow("chain.i141", "流量捕获未开启"),
+];
 
 function attentionForWarning(text: string): Attention {
   if (/^MCP「.+」尚未检查/.test(text)) {
     // 已由 MCP 派生项计数，不重复。
     return { text: "" };
   }
-  if (text.startsWith("该 LLM 配置未设置 API Key") || text.startsWith("预览指定的 LLM 配置不存在") || text.startsWith("Agent 绑定的 LLM 配置不存在") || text.startsWith("读取 LLM 配置")) {
+  if (
+    text.startsWith(tfNow("chain.i142", "该 LLM 配置未设置 API Key")) ||
+    text.startsWith(tfNow("chain.i143", "预览指定的 LLM 配置不存在")) ||
+    text.startsWith(tfNow("chain.i144", "Agent 绑定的 LLM 配置不存在")) ||
+    text.startsWith(tfNow("chain.i145", "读取 LLM 配置"))
+  ) {
     return { text, itemId: "llm" };
   }
   return { text };
@@ -178,10 +190,10 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
     sourceItems.push({
       id: "skills",
       group: "source",
-      title: "Skill 绑定",
-      note: `${chain.skills.length} 个 · ${inIndex} 个进速查`,
+      title: tfNow("chain.i146", "Skill 绑定"),
+      note: tfNow("chain.i147", "{length} 个 · {inindex} 个进速查", { length: chain.skills.length, inindex: inIndex }),
       state: "active",
-      stateWord: "已绑定",
+      stateWord: tfNow("ag.i044", "已绑定"),
       chars: null,
       feeds: skillIndexSeg ? "seg:skill_index" : undefined,
       target: { kind: "skills" },
@@ -191,10 +203,10 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
   sourceItems.push({
     id: "llm",
     group: "source",
-    title: "LLM 配置",
+    title: tfNow("dashboard.llmConfig", "LLM 配置"),
     note: chain.llm.name ? `${chain.llm.name} · ${chain.llm.source_label}` : chain.llm.source_label,
     state: chain.llm.profile_id ? "active" : "inactive",
-    stateWord: chain.llm.profile_id ? "已解析" : "未绑定",
+    stateWord: chain.llm.profile_id ? tfNow("chain.i148", "已解析") : tfNow("chain.i149", "未绑定"),
     chars: null,
     feeds: profileSeg ? "seg:profile_prompt" : undefined,
     target: { kind: "llm" },
@@ -206,11 +218,14 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
     ? {
         id: "seg:profile_prompt",
         group: "system",
-        title: "独立提示词",
+        title: tfNow("llm.i292", "独立提示词"),
         note: promptScopeLabel(chain.llm.prompt_scope),
         state: profileSeg.present ? "active" : "inactive",
-        stateWord:
-          profileSeg.present ? "生效" : chain.llm.prompt_scope === "agent_disabled" ? "已关闭" : "未生效",
+        stateWord: profileSeg.present
+          ? tfNow("chain.i028", "生效")
+          : chain.llm.prompt_scope === "agent_disabled"
+            ? tfNow("llm.i005", "已关闭")
+            : tfNow("chain.i016", "未生效"),
         chars: profileSeg.chars,
         target: { kind: "segment", key: profileSeg.key },
       }
@@ -222,10 +237,14 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
     system.push({
       id: "seg:body",
       group: "system",
-      title: "提示词正文",
+      title: tfNow("chain.i150", "提示词正文"),
       note: bodySeg.source_label,
       state: bodySeg.present ? "active" : "inactive",
-      stateWord: bodySeg.present ? "生效" : replaced ? "已被替换" : "未生效",
+      stateWord: bodySeg.present
+        ? tfNow("chain.i028", "生效")
+        : replaced
+          ? tfNow("chain.i151", "已被替换")
+          : tfNow("chain.i016", "未生效"),
       chars: bodySeg.chars,
       target: { kind: "segment", key: bodySeg.key },
     });
@@ -234,10 +253,10 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
     system.push({
       id: "seg:skill_index",
       group: "system",
-      title: "技能速查",
-      note: "宿主注入 · 来自 Skill 绑定",
+      title: tfNow("chain.i152", "技能速查"),
+      note: tfNow("chain.i153", "宿主注入 · 来自 Skill 绑定"),
       state: skillIndexSeg.present ? "active" : "inactive",
-      stateWord: skillIndexSeg.present ? "生效" : "未生效",
+      stateWord: skillIndexSeg.present ? tfNow("chain.i028", "生效") : tfNow("chain.i016", "未生效"),
       chars: skillIndexSeg.chars,
       target: { kind: "segment", key: skillIndexSeg.key },
     });
@@ -250,23 +269,26 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
       id: "code",
       group: "system",
       boundaryBefore: true,
-      title: "代码固定段",
-      note: inactive > 0 ? `${active.length} 段生效 · ${inactive} 段未生效` : `${active.length} 段生效`,
+      title: tfNow("chain.i154", "代码固定段"),
+      note:
+        inactive > 0
+          ? tfNow("chain.i155", "{length} 段生效 · {inactive} 段未生效", { length: active.length, inactive: inactive })
+          : tfNow("chain.i156", "{length} 段生效", { length: active.length }),
       state: active.length > 0 ? "active" : "inactive",
-      stateWord: active.length > 0 ? "生效" : "未生效",
+      stateWord: active.length > 0 ? tfNow("chain.i028", "生效") : tfNow("chain.i016", "未生效"),
       chars: active.reduce((n, s) => n + s.chars, 0),
       target: { kind: "code" },
-      children: codeSegs.map((s) => segmentChild(s, "代码固定")),
+      children: codeSegs.map((s) => segmentChild(s, tfNow("chain.i157", "代码固定"))),
     });
   }
   if (hostSeg) {
     system.push({
       id: "seg:host_tools",
       group: "system",
-      title: "本机工具",
-      note: "宿主注入",
+      title: tfNow("chain.i158", "本机工具"),
+      note: tfNow("chain.i159", "宿主注入"),
       state: hostSeg.present ? "active" : "inactive",
-      stateWord: hostSeg.present ? "生效" : "未生效",
+      stateWord: hostSeg.present ? tfNow("chain.i028", "生效") : tfNow("chain.i016", "未生效"),
       chars: hostSeg.chars,
       target: { kind: "segment", key: hostSeg.key },
     });
@@ -275,19 +297,19 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
     system.push({
       id: "runtime",
       group: "system",
-      title: "运行时注入点",
-      note: `${runtimeSegs.length} 处 · 任务运行时才有`,
+      title: tfNow("chain.i160", "运行时注入点"),
+      note: tfNow("chain.i161", "{length} 处 · 任务运行时才有", { length: runtimeSegs.length }),
       state: "runtime",
-      stateWord: "未采集",
+      stateWord: tfNow("chain.i162", "未采集"),
       chars: null,
       target: { kind: "runtime" },
       children: runtimeSegs.map((s) => ({
         id: `seg:${s.key}`,
         group: "system",
         title: s.title,
-        note: s.gate || "按任务当时事实注入",
+        note: s.gate || tfNow("chain.i163", "按任务当时事实注入"),
         state: "runtime",
-        stateWord: "未采集",
+        stateWord: tfNow("chain.i162", "未采集"),
         chars: null,
         target: { kind: "segment", key: s.key },
       })),
@@ -317,10 +339,10 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
   items.push({
     id: "tools",
     group: "sidecar",
-    title: "工具 schema",
-    note: `${chain.tools.total} 个 · 随请求单独下发`,
+    title: tfNow("chain.i164", "工具 schema"),
+    note: tfNow("chain.i165", "{total} 个 · 随请求单独下发", { total: chain.tools.total }),
     state: "active",
-    stateWord: "下发",
+    stateWord: tfNow("c2n.dispatch", "下发"),
     chars: null,
     feeds: "model",
     target: { kind: "tools" },
@@ -331,10 +353,10 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
     items.push({
       id: "mcp",
       group: "sidecar",
-      title: "MCP 服务器",
-      note: `${visibleMCP.length} 台进入本 Agent`,
+      title: tfNow("chain.i166", "MCP 服务器"),
+      note: tfNow("chain.i167", "{length} 台进入本 Agent", { length: visibleMCP.length }),
       state: bad > 0 ? "attention" : "active",
-      stateWord: bad > 0 ? `${bad} 台异常` : "健康",
+      stateWord: bad > 0 ? tfNow("chain.i168", "{bad} 台异常", { bad: bad }) : tfNow("chain.i048", "健康"),
       chars: null,
       feeds: "model",
       target: { kind: "mcp-group" },
@@ -342,7 +364,13 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
         id: `mcp:${m.id}`,
         group: "sidecar",
         title: m.name,
-        note: `${m.transport} · ${m.mode === "skill_gated" && m.skill ? `由 Skill ${m.skill} 解锁` : "全局可见"}`,
+        note: tfNow("chain.i169", "{transport} · {skill}", {
+          transport: m.transport,
+          skill:
+            m.mode === "skill_gated" && m.skill
+              ? tfNow("chain.i170", "由 Skill {skill} 解锁", { skill: m.skill })
+              : tfNow("chain.i171", "全局可见"),
+        }),
         state: healthState(m),
         stateWord: healthWord(m),
         chars: null,
@@ -355,10 +383,10 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
     items.push({
       id: "seg:deferred_tools",
       group: "sidecar",
-      title: "延迟工具块",
-      note: `第二段 system · ${chain.tools.deferred_names.length} 个延迟工具`,
+      title: tfNow("chain.i172", "延迟工具块"),
+      note: tfNow("chain.i173", "第二段 system · {length} 个延迟工具", { length: chain.tools.deferred_names.length }),
       state: "runtime",
-      stateWord: "按需",
+      stateWord: tfNow("chain.i174", "按需"),
       chars: null,
       feeds: "model",
       target: { kind: "deferred" },
@@ -370,8 +398,11 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
   items.push({
     id: "model",
     group: "result",
-    title: "模型请求",
-    note: `合计 ${presentCount} 段生效 · ≈${chain.totals.est_tokens.toLocaleString("en-US")} tok`,
+    title: tfNow("chain.i175", "模型请求"),
+    note: tfNow("chain.i176", "合计 {presentcount} 段生效 · ≈{us} tok", {
+      presentcount: presentCount,
+      us: chain.totals.est_tokens.toLocaleString("en-US"),
+    }),
     state: "active",
     stateWord: "",
     chars: chain.totals.chars,
@@ -383,15 +414,15 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
   const excludedTools = chain.tools.excluded;
   if (excludedTools.length > 0 || excludedMCP.length > 0) {
     const parts: string[] = [];
-    if (excludedTools.length > 0) parts.push(`工具 ${excludedTools.length}`);
+    if (excludedTools.length > 0) parts.push(tfNow("chain.i177", "工具 {length}", { length: excludedTools.length }));
     if (excludedMCP.length > 0) parts.push(`MCP ${excludedMCP.length}`);
     items.push({
       id: "excluded",
       group: "excluded",
-      title: "已排除",
+      title: tfNow("tasks.i042", "已排除"),
       note: parts.join(" · "),
       state: "inactive",
-      stateWord: "未进入",
+      stateWord: tfNow("chain.i178", "未进入"),
       chars: null,
       target: { kind: "excluded" },
       children: [
@@ -399,9 +430,9 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
           id: `xtool:${t.key}`,
           group: "excluded" as ItemGroup,
           title: t.key,
-          note: `工具 · ${t.reason}`,
+          note: tfNow("chain.i179", "工具 · {reason}", { reason: t.reason }),
           state: "inactive" as ItemState,
-          stateWord: "未进入",
+          stateWord: tfNow("chain.i178", "未进入"),
           chars: null,
           target: { kind: "excluded-tool", key: t.key } as Target,
         })),
@@ -409,9 +440,9 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
           id: `mcp:${m.id}`,
           group: "excluded" as ItemGroup,
           title: m.name,
-          note: "MCP · 未对本 Agent 开放",
+          note: tfNow("chain.i180", "MCP · 未对本 Agent 开放"),
           state: "inactive" as ItemState,
-          stateWord: "未进入",
+          stateWord: tfNow("chain.i178", "未进入"),
           chars: null,
           target: { kind: "mcp", id: m.id } as Target,
         })),
@@ -422,16 +453,25 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
   // ── 判决：只数异常，同一对象只算一条 ────────────────────────────────
   const attention: Attention[] = [];
   if (chain.llm.prompt_chars > 0 && !chain.llm.prompt_active) {
-    attention.push({ text: "独立提示词已配置但未生效，本次装配未注入", itemId: "seg:profile_prompt" });
+    attention.push({
+      text: tfNow("chain.i181", "独立提示词已配置但未生效，本次装配未注入"),
+      itemId: "seg:profile_prompt",
+    });
   }
   for (const m of visibleMCP) {
     if (m.health === "failed") {
       attention.push({
-        text: `MCP「${m.name}」上次检查失败${m.cache_stale ? "，工具缓存可能已过期" : ""}`,
+        text: tfNow("chain.i182", "MCP「{name}」上次检查失败{cacheStale}", {
+          name: m.name,
+          cacheStale: m.cache_stale ? tfNow("chain.i183", "，工具缓存可能已过期") : "",
+        }),
         itemId: `mcp:${m.id}`,
       });
     } else if (m.health === "never_checked") {
-      attention.push({ text: `MCP「${m.name}」尚未检查：工具清单来自缓存，运行时可能为空`, itemId: `mcp:${m.id}` });
+      attention.push({
+        text: tfNow("chain.i184", "MCP「{name}」尚未检查：工具清单来自缓存，运行时可能为空", { name: m.name }),
+        itemId: `mcp:${m.id}`,
+      });
     }
   }
   const notes: string[] = [];
@@ -454,14 +494,19 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
     attention,
     notes,
     summary: {
-      model: chain.llm.name ? `${chain.llm.format} · ${chain.llm.model}` : "未解析",
-      profile: chain.llm.name || "未绑定",
+      model: chain.llm.name ? `${chain.llm.format} · ${chain.llm.model}` : tfNow("ag.i147", "未解析"),
+      profile: chain.llm.name || tfNow("chain.i149", "未绑定"),
       sourceLabel: chain.llm.source_label,
       prompt:
         chain.llm.prompt_scope === "agent_disabled"
-          ? "本 Agent 已关闭（不注入）"
-          : `${promptScopeLabel(chain.llm.prompt_scope)} · ${modeLabel(chain.llm.prompt_mode)} · ${chain.llm.prompt_chars} 字符${chain.llm.prompt_active ? "" : " · 未生效"}`,
-      effort: chain.llm.effort || "未设置",
+          ? tfNow("chain.i026", "本 Agent 已关闭（不注入）")
+          : tfNow("chain.i185", "{promptScope} · {promptMode} · {promptChars} 字符{promptActive}", {
+              promptScope: promptScopeLabel(chain.llm.prompt_scope),
+              promptMode: modeLabel(chain.llm.prompt_mode),
+              promptChars: chain.llm.prompt_chars,
+              promptActive: chain.llm.prompt_active ? "" : tfNow("chain.i186", " · 未生效"),
+            }),
+      effort: chain.llm.effort || tfNow("llm.i101", "未设置"),
       effortSource: effortSourceLabel(chain.llm.effort_source),
     },
   };
@@ -469,20 +514,24 @@ export function buildChainModel(chain: AgentPromptChain): ChainModel {
 
 function skillItem(s: PromptChainSkill): ChainItem {
   let state: ItemState = "active";
-  let word = "进速查";
+  let word = tfNow("chain.i187", "进速查");
   if (s.index_state === "name_only") {
     state = "inactive";
-    word = "仅名称";
+    word = tfNow("chain.i188", "仅名称");
   } else if (s.index_state === "absent") {
     state = "inactive";
-    word = "索引外";
+    word = tfNow("chain.i189", "索引外");
   }
   const purpose = firstSemanticUnit(s.description);
   return {
     id: `skill:${s.name}`,
     group: "source",
     title: s.name,
-    note: purpose || (s.mcp_gated.length > 0 ? `解锁 MCP ${s.mcp_gated.join("、")}` : "（无描述）"),
+    note:
+      purpose ||
+      (s.mcp_gated.length > 0
+        ? tfNow("chain.i190", "解锁 MCP {join}", { join: s.mcp_gated.join("、") })
+        : tfNow("ag.noDesc", "（无描述）")),
     state,
     stateWord: word,
     chars: null,
@@ -497,7 +546,7 @@ function segmentChild(s: PromptChainSegment, note: string): ChainItem {
     title: s.title,
     note: s.present ? note : s.reason || note,
     state: s.present ? "active" : "inactive",
-    stateWord: s.present ? "生效" : "未生效",
+    stateWord: s.present ? tfNow("chain.i028", "生效") : tfNow("chain.i016", "未生效"),
     chars: s.present ? s.chars : null,
     target: { kind: "segment", key: s.key },
   };

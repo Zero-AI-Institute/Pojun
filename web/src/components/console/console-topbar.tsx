@@ -5,11 +5,8 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { withBase } from "@/lib/base-path";
-
 import { Bell, ChevronDown, ChevronRight, Ellipsis } from "lucide-react";
 
-import { LanguageSwitcher } from "./language-switcher";
 import { SearchDialog } from "@/app/(main)/_components/sidebar/search-dialog";
 import { ThemeSwitcher } from "@/app/(main)/_components/sidebar/theme-switcher";
 import { UpdateBadge } from "@/app/(main)/_components/update-badge";
@@ -21,14 +18,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/api";
-
+import { withBase } from "@/lib/base-path";
 import { normalizeBuildId, readEmbeddedBuildId } from "@/lib/build-policy";
+import { useT } from "@/lib/i18n/i18n-provider";
+import { tfNow } from "@/lib/i18n/now";
 import { cn } from "@/lib/utils";
 
 import { domainForPath } from "./console-nav";
 import { ConsoleUserMenu } from "./console-user-menu";
+import { LanguageSwitcher } from "./language-switcher";
 import { useNavLabels } from "./use-nav-labels";
-import { useT } from "@/lib/i18n/i18n-provider";
 
 // 版本/代次小徽标（公开版 v0.4.136 保留旧全局头的信息量）：服务器版本 +
 // 「本页前端代次落后于服务器」的琥珀提示。构建守卫（build-guard）已做全局
@@ -135,7 +134,11 @@ export function ConsoleTopbar() {
         </span>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" className="c-crumb-trigger" aria-label={tf("shell.switchDomainPages", "切换域内页面")}>
+            <button
+              type="button"
+              className="c-crumb-trigger"
+              aria-label={tf("shell.switchDomainPages", "切换域内页面")}
+            >
               <span>{dLabel}</span>
               <ChevronRight className="c-sep c-crumb-current size-3" aria-hidden />
               {item ? <b className="c-crumb-current">{entryTitle(item)}</b> : null}
@@ -161,7 +164,15 @@ export function ConsoleTopbar() {
         </DropdownMenu>
       </div>
 
-      <nav className="c-subnav" aria-label={`${dLabel} ${tf("shell.subnavFeatures", "功能")}`} ref={navRef} data-overflow={navOverflow ? "true" : "false"}>
+      <nav
+        className="c-subnav"
+        aria-label={tfNow("shell.i068", "{dlabel} {subnavfeatures}", {
+          dlabel: dLabel,
+          subnavfeatures: tf("shell.subnavFeatures", "功能"),
+        })}
+        ref={navRef}
+        data-overflow={navOverflow ? "true" : "false"}
+      >
         {domain.items.map((entry) => (
           <Link
             prefetch={false}

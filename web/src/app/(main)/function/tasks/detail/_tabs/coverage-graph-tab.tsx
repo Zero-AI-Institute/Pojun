@@ -1,31 +1,18 @@
 "use client";
 
 import * as React from "react";
+
 import type { Graph as G6Graph } from "@antv/g6";
-import {
-  AppWindow,
-  Building2,
-  Globe,
-  Link2,
-  type LucideIcon,
-  Radio,
-  RefreshCw,
-  Server,
-  Waypoints,
-} from "lucide-react";
+import { AppWindow, Building2, Globe, Link2, type LucideIcon, Radio, RefreshCw, Server, Waypoints } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { api } from "@/lib/api"
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
+import { tfNow } from "@/lib/i18n/now";
 import type { CoverageAssetRef, CoverageAssetRefs, CoverageGraphEdge, CoverageGraphNode } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -38,13 +25,43 @@ type Kind = CoverageGraphNode["kind"];
 type KindMeta = { label: string; icon: LucideIcon; iconBg: string; hex: string; size: number };
 
 const kindMeta: Record<Kind, KindMeta> = {
-  company: { label: "公司", icon: Building2, iconBg: "bg-muted-foreground", hex: "#64748b", size: 46 },
-  root_domain: { label: "根域名", icon: Globe, iconBg: "bg-primary", hex: "#6366f1", size: 38 },
-  subdomain: { label: "子域名", icon: Waypoints, iconBg: "bg-info", hex: "#3b82f6", size: 30 },
+  company: {
+    label: tfNow("tasks.i068", "公司"),
+    icon: Building2,
+    iconBg: "bg-muted-foreground",
+    hex: "#64748b",
+    size: 46,
+  },
+  root_domain: {
+    label: tfNow("dashboard.asset.rootDomain", "根域名"),
+    icon: Globe,
+    iconBg: "bg-primary",
+    hex: "#6366f1",
+    size: 38,
+  },
+  subdomain: {
+    label: tfNow("dashboard.asset.subdomain", "子域名"),
+    icon: Waypoints,
+    iconBg: "bg-info",
+    hex: "#3b82f6",
+    size: 30,
+  },
   ip: { label: "IP", icon: Server, iconBg: "bg-info", hex: "#0891b2", size: 28 },
-  service: { label: "服务", icon: Radio, iconBg: "bg-warning", hex: "#f59e0b", size: 26 },
+  service: {
+    label: tfNow("dashboard.asset.service", "服务"),
+    icon: Radio,
+    iconBg: "bg-warning",
+    hex: "#f59e0b",
+    size: 26,
+  },
   app: { label: "App", icon: AppWindow, iconBg: "bg-primary", hex: "#d946ef", size: 26 },
-  endpoint: { label: "端点", icon: Link2, iconBg: "bg-destructive", hex: "#f43f5e", size: 20 },
+  endpoint: {
+    label: tfNow("dashboard.asset.endpoint", "端点"),
+    icon: Link2,
+    iconBg: "bg-destructive",
+    hex: "#f43f5e",
+    size: 20,
+  },
 };
 
 // G6 节点图标用平台一致的 lucide 图标：把 lucide 的 SVG 路径（v1.22）渲染成白色描边的
@@ -221,7 +238,10 @@ function toG6Nodes(renderNodes: RenderNode[]): G6NodeDatum[] {
         fold: true,
         tested: false,
         inScope: false,
-        lbl: `还有 ${rn.hidden.length} 个${kindMeta[rn.kind].label}`,
+        lbl: tfNow("tasks.i069", "还有 {length} 个{label}", {
+          length: rn.hidden.length,
+          label: kindMeta[rn.kind].label,
+        }),
         size: 24,
       };
     }
@@ -288,7 +308,7 @@ function RefList({ title, items }: { title: string; items: CoverageAssetRef[] })
             <span className="min-w-32 flex-1 break-words text-foreground">{r.summary || "—"}</span>
             {r.inherited && r.source_task_id && (
               <Badge variant="outline" className="shrink-0">
-                来源 #{r.source_task_id} · 只读
+                {tfNow("tasks.i622", "来源 #")}{r.source_task_id} {tfNow("findings.i105", "· 只读")}
               </Badge>
             )}
           </div>
@@ -335,7 +355,9 @@ function AssetSheet({
           <>
             <SheetHeader className="border-b p-4">
               <div className="flex items-center gap-2.5 pr-8">
-                <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg shadow-sm", meta.iconBg)}>
+                <span
+                  className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg shadow-sm", meta.iconBg)}
+                >
                   <Icon className="size-4 text-primary-foreground" />
                 </span>
                 <div className="min-w-0">
@@ -349,42 +371,46 @@ function AssetSheet({
             <ScrollArea className="min-h-0 flex-1">
               <div className="flex w-full min-w-0 flex-col gap-4 p-4">
                 <section>
-                  <h4 className="mb-1 font-medium text-muted-foreground text-xs">属性</h4>
-                  <DetailRow label="类型">{meta.label}</DetailRow>
-                  <DetailRow label="测试状态">
+                  <h4 className="mb-1 font-medium text-muted-foreground text-xs">{tfNow("tasks.i070", "属性")}</h4>
+                  <DetailRow label={tfNow("tasks.i071", "类型")}>{meta.label}</DetailRow>
+                  <DetailRow label={tfNow("tasks.i072", "测试状态")}>
                     {node.in_scope ? (
                       node.tested ? (
-                        <span className="text-success">已测试</span>
+                        <span className="text-success">{tfNow("tasks.i073", "已测试")}</span>
                       ) : (
-                        <span className="text-muted-foreground">未测试</span>
+                        <span className="text-muted-foreground">{tfNow("tasks.i074", "未测试")}</span>
                       )
                     ) : (
-                      <span className="text-muted-foreground">范围外（连接节点）</span>
+                      <span className="text-muted-foreground">{tfNow("tasks.i075", "范围外（连接节点）")}</span>
                     )}
                   </DetailRow>
-                  <DetailRow label="域名">{node.domain}</DetailRow>
-                  <DetailRow label="根域名">{node.root_domain}</DetailRow>
+                  <DetailRow label={tfNow("assets.i008", "域名")}>{node.domain}</DetailRow>
+                  <DetailRow label={tfNow("dashboard.asset.rootDomain", "根域名")}>{node.root_domain}</DetailRow>
                   <DetailRow label="IP">{node.ip}</DetailRow>
-                  <DetailRow label="端口">{node.port ? node.port : undefined}</DetailRow>
+                  <DetailRow label={tfNow("assets.i020", "端口")}>{node.port ? node.port : undefined}</DetailRow>
                   <DetailRow label="URL">
                     {node.url ? <span className="break-all font-mono text-xs">{node.url}</span> : undefined}
                   </DetailRow>
-                  <DetailRow label="标题">{node.page_title}</DetailRow>
-                  <DetailRow label="状态码">{node.status_code ? node.status_code : undefined}</DetailRow>
+                  <DetailRow label={tfNow("assets.i022", "标题")}>{node.page_title}</DetailRow>
+                  <DetailRow label={tfNow("assets.i021", "状态码")}>
+                    {node.status_code ? node.status_code : undefined}
+                  </DetailRow>
                   <DetailRow label="App">{node.app_name}</DetailRow>
-                  <DetailRow label="资产ID">
+                  <DetailRow label={tfNow("tasks.i076", "资产ID")}>
                     {node.asset_id ? <span className="font-mono text-xs">{node.asset_id}</span> : undefined}
                   </DetailRow>
                 </section>
                 {refs && (refs.intents.length > 0 || refs.facts.length > 0 || refs.findings.length > 0) && (
                   <section className="flex flex-col gap-3 border-t pt-3">
-                    <RefList title="关联意图" items={refs.intents} />
-                    <RefList title="关联事实" items={refs.facts} />
-                    <RefList title="关联发现" items={refs.findings} />
+                    <RefList title={tfNow("tasks.i077", "关联意图")} items={refs.intents} />
+                    <RefList title={tfNow("tasks.i078", "关联事实")} items={refs.facts} />
+                    <RefList title={tfNow("tasks.i079", "关联发现")} items={refs.findings} />
                   </section>
                 )}
                 <section className="border-t pt-3">
-                  <h4 className="mb-1.5 font-medium text-muted-foreground text-xs">原始数据</h4>
+                  <h4 className="mb-1.5 font-medium text-muted-foreground text-xs">
+                    {tfNow("tasks.i080", "原始数据")}
+                  </h4>
                   <pre className="max-w-full overflow-hidden whitespace-pre-wrap break-all rounded-md border bg-muted/50 p-3 font-mono text-foreground text-xs leading-relaxed">
                     {raw}
                   </pre>
@@ -418,9 +444,11 @@ function FoldSheet({
           <>
             <SheetHeader className="border-b p-4">
               <SheetTitle className="text-base">
-                未展示的{meta.label}（{fold.hidden.length}）
+                {tfNow("tasks.i623", "未展示的")}{meta.label}（{fold.hidden.length}）
               </SheetTitle>
-              <p className="text-muted-foreground text-xs">已测优先展示。点「展示更多」把下一批拉进图里。</p>
+              <p className="text-muted-foreground text-xs">
+                {tfNow("tasks.i081", "已测优先展示。点「展示更多」把下一批拉进图里。")}
+              </p>
             </SheetHeader>
             <ScrollArea className="min-h-0 flex-1">
               <div className="flex flex-col gap-1 p-3">
@@ -449,7 +477,7 @@ function FoldSheet({
             </ScrollArea>
             <div className="border-t p-3">
               <Button className="w-full" variant="outline" onClick={() => onShowMore(fold.groupId)}>
-                展示更多（+{FOLD_STEP}）
+                {tfNow("tasks.i624", "展示更多（+")}{FOLD_STEP}）
               </Button>
             </div>
           </>
@@ -514,7 +542,10 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
   // 结构签名：只在可见节点/边集合变化时重建图 + 重跑布局，避免无谓抖动。
   const sig = React.useMemo(
     () =>
-      `${renderNodes.map((n) => `${n.key}:${n.fold ? "f" : n.node.tested ? "t" : "u"}`).sort().join(",")}|${renderEdges.length}`,
+      `${renderNodes
+        .map((n) => `${n.key}:${n.fold ? "f" : n.node.tested ? "t" : "u"}`)
+        .sort()
+        .join(",")}|${renderEdges.length}`,
     [renderNodes, renderEdges],
   );
 
@@ -548,7 +579,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
       try {
         ({ Graph } = await import("@antv/g6"));
       } catch (err) {
-        if (!destroyed) setEngineError((err as Error)?.message || "图引擎加载失败");
+        if (!destroyed) setEngineError((err as Error)?.message || tfNow("tasks.i082", "图引擎加载失败"));
         return;
       }
       if (destroyed || !containerRef.current) return;
@@ -662,15 +693,20 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
               {coverageEnabled && (
                 <>
                   {" "}
-                  · {t("cov.tested")}{" "}
-                  <span className="font-semibold text-success tabular-nums">{tested}</span>
+                  · {t("cov.tested")} <span className="font-semibold text-success tabular-nums">{tested}</span>
                 </>
               )}
             </span>
           ) : (
             <span className="text-muted-foreground">{loading ? t("common.loading") : t("cov.empty")}</span>
           )}
-          <Button variant="ghost" size="icon" className="size-6" onClick={fetchGraph} title="刷新">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-6"
+            onClick={fetchGraph}
+            title={tfNow("common.refresh", "刷新")}
+          >
             <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
           </Button>
         </div>
@@ -703,9 +739,7 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
             <span className="size-3 rounded-full border border-border border-dashed bg-muted" /> {t("cov.legendOut")}
           </span>
         </div>
-        <p className="border-border/60 border-t pt-2 text-muted-foreground/80 leading-relaxed">
-          {t("cov.hint")}
-        </p>
+        <p className="border-border/60 border-t pt-2 text-muted-foreground/80 leading-relaxed">{t("cov.hint")}</p>
       </div>
 
       <AssetSheet node={selectedAsset} taskId={taskId} onOpenChange={(o) => !o && setSelectedAsset(null)} />

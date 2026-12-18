@@ -1117,6 +1117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/control", s.control)
 	mux.HandleFunc("POST /api/tasks/{id}/restart", s.restartTask)     // 超时任务重启（issue #110：timeout → running 续跑）
 	mux.HandleFunc("POST /api/tasks/{id}/autopilot", s.taskAutopilot) // 一键自主推进（开关 + 可选恢复）
+	mux.HandleFunc("GET /api/tasks/{id}/autopilot/events", s.taskAutopilotEvents) // 自主推进事件时间线（v0.4.68 补页面）
 	mux.HandleFunc("PUT /api/tasks/{id}/llm", s.updateTaskLLMProfiles)
 	mux.HandleFunc("GET /api/tasks/{id}/llm/resolution", s.taskLLMResolutionHandler)
 	mux.HandleFunc("POST /api/tasks/{id}/intents/{iid}/control", s.controlIntent)
@@ -1744,6 +1745,25 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 	// 用户手动控制会接管节奏：取消平台排定的自动恢复并重置退避级别。
 	s.cancelEgressResume(t.ID)
 	writeJSON(w, 200, result)
+}
+
+// taskAutopilotEvents 返回任务自主推进的事件时间线（v0.4.68 数据已有、此前无路由无页面）。
+func (s *Server) taskAutopilotEvents(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := s.m.Task(id); !ok {
+		writeErr(w, 404, "task not found")
+		return
+	}
+	if s.m.pg == nil {
+		writeJSON(w, 200, []any{})
+		return
+	}
+	events, err := s.m.pg.ListAutopilotEvents(id, 200)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, events)
 }
 
 // controlIntent pauses, resumes, or cancels one local worker intent. A running
@@ -5458,10 +5478,26 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// writeJSON 是全部 JSON 响应的单一出口：离开进程前对白名单展示字段做
+// 实例语言本地化（见 localize.go）；超大响应（transcript/文件内容）跳过。
 func writeJSON(w http.ResponseWriter, code int, v any) {
+	raw, err := json.Marshal(v)
+	// 两个零成本短路：实例语言是中文，或响应里根本没有中文字节。
+	if err == nil && len(raw) <= localizeMaxBytes && hasHanFast(raw) {
+		if loc := currentUILocale(); loc != "zh-CN" {
+			var x any
+			if json.Unmarshal(raw, &x) == nil {
+				raw, err = json.Marshal(localizeNode(x, loc))
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
+	if err != nil {
+		_, _ = w.Write([]byte(`{"error":"encode failed"}`))
+		return
+	}
+	_, _ = w.Write(raw)
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {

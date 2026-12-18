@@ -6,6 +6,7 @@ import { RefreshCwIcon } from "lucide-react";
 
 import { isChunkLoadFailure, isNextAssetUrl } from "@/lib/build-policy";
 import { isAppDirty } from "@/lib/dirty-state";
+import { tfNow } from "@/lib/i18n/now";
 import { reloadNow, reloadOnce } from "@/lib/reload-guard";
 
 /**
@@ -73,7 +74,9 @@ export function AssetFailureGuard() {
       role="alert"
       className="fixed inset-x-4 bottom-4 z-[10000] mx-auto flex max-w-xl flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-popover px-3.5 py-2.5 text-popover-foreground text-sm shadow-lg"
     >
-      <span className="min-w-0 flex-1">前端资源加载失败，页面可能不完整（网络中断或服务端刚换装）。</span>
+      <span className="min-w-0 flex-1">
+        {tfNow("shell.i098", "前端资源加载失败，页面可能不完整（网络中断或服务端刚换装）。")}
+      </span>
       <button
         type="button"
         onClick={() => {
@@ -83,7 +86,7 @@ export function AssetFailureGuard() {
         className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-2.5 py-1.5 font-medium text-primary-foreground text-xs hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring"
       >
         <RefreshCwIcon className="size-3.5" aria-hidden="true" />
-        重新加载
+        {tfNow("assets.i099", "重新加载")}
       </button>
     </div>
   );

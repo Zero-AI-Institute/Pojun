@@ -158,7 +158,7 @@ func (e *Engine) clockCtx(base context.Context, t *Task, final bool, reason stri
 	if dl <= 0 && !final {
 		return base // no timeout → unchanged behavior
 	}
-	return agent.WithTaskClock(base, agent.TaskClock{DeadlineUnix: dl, Final: final, FinalReason: reason})
+	return agent.WithTaskClock(base, agent.TaskClock{DeadlineUnix: dl, Final: final, FinalReason: reason, TotalSeconds: t.TimeoutSeconds})
 }
 
 // ---------- 协调器 ----------

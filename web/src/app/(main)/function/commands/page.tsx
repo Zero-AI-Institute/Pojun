@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { PageHeader } from "@/components/page-header";
 
 import { BarChart3Icon, ChevronLeftIcon, ChevronRightIcon, Loader2Icon, SearchIcon, TerminalIcon } from "lucide-react";
 
+import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { tfNow } from "@/lib/i18n/now";
 import type { CommandRecord, ToolStat } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -130,14 +131,17 @@ export default function CommandsPage() {
       {/* Header */}
       <PageHeader
         eyebrow="ACTIONS / TERMINAL"
-        title="工具执行"
-        description="查看 Agent 与人工触发的全部工具调用：输入、输出、耗时与所属任务。排查执行失败或复盘攻击链时从这里开始。"
+        title={tfNow("nav.commands", "工具执行")}
+        description={tfNow(
+          "shell.i020",
+          "查看 Agent 与人工触发的全部工具调用：输入、输出、耗时与所属任务。排查执行失败或复盘攻击链时从这里开始。",
+        )}
         actions={
           <>
-            <Badge variant="secondary">{total} 次调用</Badge>
+            <Badge variant="secondary">{total} {tfNow("shell.i155", "次调用")}</Badge>
             <Button variant="outline" size="sm" className="h-8" onClick={() => setStatsOpen(true)}>
               <BarChart3Icon className="size-4" />
-              统计
+              {tfNow("shell.i156", "统计")}
             </Button>
           </>
         }
@@ -148,14 +152,14 @@ export default function CommandsPage() {
         <div className="relative max-w-sm flex-1">
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="搜索工具 / 参数..."
+            placeholder={tfNow("shell.i021", "搜索工具 / 参数...")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="h-8 pl-8"
           />
         </div>
         <Input
-          placeholder="任务 ID"
+          placeholder={tfNow("shell.i022", "任务 ID")}
           className="h-8 w-28"
           value={taskFilter}
           onChange={(e) => setTaskFilter(e.target.value.replace(/\D/g, ""))}
@@ -167,7 +171,7 @@ export default function CommandsPage() {
           <SelectContent>
             {PAGE_SIZES.map((n) => (
               <SelectItem key={n} value={String(n)}>
-                {n} / 页
+                {n} {tfNow("traffic.perPage", "/ 页")}
               </SelectItem>
             ))}
           </SelectContent>
@@ -175,7 +179,7 @@ export default function CommandsPage() {
 
         <Button variant="outline" size="sm" className="h-8" onClick={() => setStatsOpen(true)}>
           <BarChart3Icon className="size-4" />
-          统计
+          {tfNow("shell.i156", "统计")}
         </Button>
 
         <div className="ml-auto flex items-center gap-2 text-muted-foreground text-xs">
@@ -186,7 +190,7 @@ export default function CommandsPage() {
             variant="outline"
             size="icon"
             className="size-8"
-            aria-label="上一页"
+            aria-label={tfNow("shell.i023", "上一页")}
             disabled={page <= 0}
             onClick={() => setPage((p) => Math.max(0, p - 1))}
           >
@@ -199,7 +203,7 @@ export default function CommandsPage() {
             variant="outline"
             size="icon"
             className="size-8"
-            aria-label="下一页"
+            aria-label={tfNow("shell.i024", "下一页")}
             disabled={page + 1 >= totalPages}
             onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
           >
@@ -215,12 +219,12 @@ export default function CommandsPage() {
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-card max-lg:static">
                 <TableRow>
-                  <TableHead className="w-[110px] md:w-[130px]">时间</TableHead>
-                  <TableHead className="hidden w-[60px] md:table-cell">任务</TableHead>
+                  <TableHead className="w-[110px] md:w-[130px]">{tfNow("findings.col.time", "时间")}</TableHead>
+                  <TableHead className="hidden w-[60px] md:table-cell">{tfNow("tasks.title", "任务")}</TableHead>
                   <TableHead className="hidden w-[90px] md:table-cell">Worker</TableHead>
-                  <TableHead className="hidden w-[110px] md:table-cell">工具</TableHead>
-                  <TableHead>输入</TableHead>
-                  <TableHead className="w-[60px]">状态</TableHead>
+                  <TableHead className="hidden w-[110px] md:table-cell">{tfNow("nav.tools", "工具")}</TableHead>
+                  <TableHead>{tfNow("sessions.in", "输入")}</TableHead>
+                  <TableHead className="w-[60px]">{tfNow("tasks.table.status", "状态")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -233,7 +237,7 @@ export default function CommandsPage() {
                 ) : commands.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className="py-12 text-center text-muted-foreground text-sm">
-                      暂无工具执行记录
+                      {tfNow("shell.i157", "暂无工具执行记录")}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -246,7 +250,9 @@ export default function CommandsPage() {
                       <TableCell className="text-muted-foreground text-xs tabular-nums">
                         {fmtTime(cmd.created_at)}
                       </TableCell>
-                      <TableCell className="hidden font-mono text-muted-foreground text-xs md:table-cell">#{cmd.exploration_id}</TableCell>
+                      <TableCell className="hidden font-mono text-muted-foreground text-xs md:table-cell">
+                        #{cmd.exploration_id}
+                      </TableCell>
                       <TableCell className="hidden md:table-cell">
                         <Badge variant="outline" className="font-mono text-xs">
                           {cmd.worker || "-"}
@@ -268,11 +274,11 @@ export default function CommandsPage() {
                       <TableCell>
                         {cmd.is_error ? (
                           <Badge variant="destructive" className="text-xs">
-                            失败
+                            {tfNow("status.delivery.failed", "失败")}
                           </Badge>
                         ) : (
                           <Badge variant="secondary" className="text-success text-xs">
-                            成功
+                            {tfNow("icept.i166", "成功")}
                           </Badge>
                         )}
                       </TableCell>
@@ -289,17 +295,19 @@ export default function CommandsPage() {
       <Dialog open={statsOpen} onOpenChange={setStatsOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>工具调用统计</DialogTitle>
+            <DialogTitle>{tfNow("shell.i025", "工具调用统计")}</DialogTitle>
             <DialogDescription>
-              {taskFilter || queryQ ? "当前筛选条件下的全部记录" : "全部工具执行记录"}
+              {taskFilter || queryQ
+                ? tfNow("shell.i026", "当前筛选条件下的全部记录")
+                : tfNow("shell.i027", "全部工具执行记录")}
               {stats.length > 0 && (
                 <>
                   {" · "}
-                  <span className="tabular-nums">{stats.length}</span> 个工具 ·{" "}
-                  <span className="tabular-nums">{statsTotal}</span> 次调用
+                  <span className="tabular-nums">{stats.length}</span> {tfNow("shell.i158", "个工具 ·")}{" "}
+                  <span className="tabular-nums">{statsTotal}</span> {tfNow("shell.i155", "次调用")}
                   {statsErrors > 0 && (
                     <>
-                      {" · 失败 "}
+                      {tfNow("shell.i028", " · 失败 ")}
                       <span className="text-destructive tabular-nums">{statsErrors}</span>
                     </>
                   )}
@@ -313,7 +321,7 @@ export default function CommandsPage() {
               <Loader2Icon className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : stats.length === 0 ? (
-            <div className="py-10 text-center text-muted-foreground text-sm">暂无统计数据</div>
+            <div className="py-10 text-center text-muted-foreground text-sm">{tfNow("shell.i029", "暂无统计数据")}</div>
           ) : (
             <div className="-mr-2 max-h-[55vh] space-y-1 overflow-auto pr-2">
               {stats.map((s) => (
@@ -322,7 +330,7 @@ export default function CommandsPage() {
                     <div className="flex items-center gap-2">
                       <span className="truncate font-medium font-mono text-xs">{s.tool}</span>
                       {s.errors > 0 && (
-                        <span className="text-[11px] text-destructive tabular-nums">失败 {s.errors}</span>
+                        <span className="text-[11px] text-destructive tabular-nums">{tfNow("status.delivery.failed", "失败")} {s.errors}</span>
                       )}
                     </div>
                     <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
@@ -350,7 +358,7 @@ export default function CommandsPage() {
           {selected && (
             <>
               <SheetHeader className="border-b px-5 py-4">
-                <SheetTitle className="pr-8">工具执行详情</SheetTitle>
+                <SheetTitle className="pr-8">{tfNow("shell.i030", "工具执行详情")}</SheetTitle>
                 <SheetDescription>{fmtTime(selected.created_at)}</SheetDescription>
                 <div className="flex flex-wrap items-center gap-2 pt-2">
                   <Badge variant="outline" className="font-mono text-xs">
@@ -364,18 +372,20 @@ export default function CommandsPage() {
                   </Badge>
                   {selected.is_error ? (
                     <Badge variant="destructive" className="text-xs">
-                      失败
+                      {tfNow("status.delivery.failed", "失败")}
                     </Badge>
                   ) : (
                     <Badge variant="secondary" className="text-success text-xs">
-                      成功
+                      {tfNow("icept.i166", "成功")}
                     </Badge>
                   )}
                 </div>
               </SheetHeader>
               <div className="grid min-h-0 flex-1 grid-rows-2 divide-y">
                 <div className="flex min-h-0 min-w-0 flex-col">
-                  <div className="border-b px-5 py-2 font-medium text-muted-foreground text-xs">输入 Input</div>
+                  <div className="border-b px-5 py-2 font-medium text-muted-foreground text-xs">
+                    {tfNow("shell.i031", "输入 Input")}
+                  </div>
                   <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [&_[data-slot=table-container]]:overflow-x-visible">
                     <pre className="whitespace-pre-wrap break-all p-5 font-mono text-xs">
                       {toolInput(selected.command)}
@@ -383,7 +393,9 @@ export default function CommandsPage() {
                   </div>
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-col">
-                  <div className="border-b px-5 py-2 font-medium text-muted-foreground text-xs">输出 Output</div>
+                  <div className="border-b px-5 py-2 font-medium text-muted-foreground text-xs">
+                    {tfNow("shell.i032", "输出 Output")}
+                  </div>
                   <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [&_[data-slot=table-container]]:overflow-x-visible">
                     <pre
                       className={cn(
@@ -391,7 +403,7 @@ export default function CommandsPage() {
                         selected.is_error && "text-destructive",
                       )}
                     >
-                      {selected.output || "（空）"}
+                      {selected.output || tfNow("shell.i033", "（空）")}
                     </pre>
                   </div>
                 </div>

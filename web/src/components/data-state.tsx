@@ -1,17 +1,24 @@
 "use client";
 
-import * as React from "react";
+import type * as React from "react";
 
 import { AlertTriangleIcon, InboxIcon, Loader2Icon, RefreshCwIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { tfNow } from "@/lib/i18n/now";
 import { cn } from "@/lib/utils";
 
 // 六态统一组件：loading / empty / error / partial / stale / running。
 // 目的：禁止各页面用「空列表」伪装「加载失败」，也禁止首屏先显示「暂无」再跳变。
 
-export function LoadingState({ label = "加载中…", className }: { label?: string; className?: string }) {
+export function LoadingState({
+  label = tfNow("common.loading", "加载中…"),
+  className,
+}: {
+  label?: string;
+  className?: string;
+}) {
   return (
     <div className={cn("flex items-center justify-center gap-2 py-10 text-muted-foreground text-sm", className)}>
       <Loader2Icon className="size-4 animate-spin" />
@@ -21,7 +28,7 @@ export function LoadingState({ label = "加载中…", className }: { label?: st
 }
 
 export function EmptyState({
-  title = "暂无数据",
+  title = tfNow("dashboard.noData", "暂无数据"),
   description,
   action,
   className,
@@ -42,7 +49,7 @@ export function EmptyState({
 }
 
 export function ErrorState({
-  title = "加载失败",
+  title = tfNow("common.loadFailed", "加载失败"),
   description,
   onRetry,
   className,
@@ -59,7 +66,7 @@ export function ErrorState({
       {description ? <p className="max-w-lg break-words text-muted-foreground text-xs">{description}</p> : null}
       {onRetry ? (
         <Button size="sm" variant="outline" onClick={onRetry}>
-          <RefreshCwIcon /> 重试
+          <RefreshCwIcon /> {tfNow("common.retry", "重试")}
         </Button>
       ) : null}
     </div>
@@ -69,13 +76,13 @@ export function ErrorState({
 export function PartialState({ message, className }: { message: React.ReactNode; className?: string }) {
   return (
     <Alert variant="destructive" className={className}>
-      <AlertTitle>部分数据加载失败</AlertTitle>
+      <AlertTitle>{tfNow("dashboard.partialErrorTitle", "部分数据加载失败")}</AlertTitle>
       <AlertDescription>{message}</AlertDescription>
     </Alert>
   );
 }
 
-export function StaleBadge({ label = "数据可能已过期" }: { label?: string }) {
+export function StaleBadge({ label = tfNow("shell.i070", "数据可能已过期") }: { label?: string }) {
   return (
     <span className="inline-flex items-center rounded border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[10px] text-warning">
       {label}
@@ -83,7 +90,7 @@ export function StaleBadge({ label = "数据可能已过期" }: { label?: string
   );
 }
 
-export function RunningDot({ label = "运行中" }: { label?: string }) {
+export function RunningDot({ label = tfNow("tasks.running", "运行中") }: { label?: string }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px] text-info">
       <span className="relative flex size-2">

@@ -7,6 +7,7 @@
 // 漏洞类/平台/CVE），方便从「哪些问题没人查」「哪些维度条目多」反推补条目。
 
 import * as React from "react";
+
 import {
   BookOpenIcon,
   CheckIcon,
@@ -35,59 +36,36 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import type {
-  KnowledgeEntry,
-  KnowledgeEntryInput,
-  KnowledgeFacets,
-  KnowledgeRetrievalStats,
-} from "@/lib/types";
+import { tfNow } from "@/lib/i18n/now";
+import type { KnowledgeEntry, KnowledgeEntryInput, KnowledgeFacets, KnowledgeRetrievalStats } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { displayBuiltinZh } from "@/lib/i18n/builtin-labels";
 
 const PAGE_SIZES = [10, 20, 50, 100];
 
 const LAYER_LABELS: Record<string, string> = {
-  general: "通用",
-  object: "对象",
-  infra: "基础设施",
-  weakness: "弱点",
-  evidence: "证据",
+  general: tfNow("kb.i001", "通用"),
+  object: tfNow("kb.i002", "对象"),
+  infra: tfNow("kb.i003", "基础设施"),
+  weakness: tfNow("kb.i004", "弱点"),
+  evidence: tfNow("kb.i005", "证据"),
 };
 
 const STATUS_LABELS: Record<string, string> = {
-  draft: "草稿",
-  approved: "已采纳",
-  deprecated: "已弃用",
+  draft: tfNow("kb.i006", "草稿"),
+  approved: tfNow("tasks.i044", "已采纳"),
+  deprecated: tfNow("kb.i007", "已弃用"),
 };
 
 const ORIGIN_LABELS: Record<string, string> = {
-  seed: "内置/知识包",
-  learned: "实战回写",
-  manual: "人工录入",
+  seed: tfNow("kb.i008", "内置/知识包"),
+  learned: tfNow("kb.i009", "实战回写"),
+  manual: tfNow("kb.i010", "人工录入"),
 };
 
 const EMPTY_FACETS: KnowledgeFacets = {
@@ -184,19 +162,19 @@ function statusBadge(status: string) {
     case "approved":
       return (
         <Badge variant="outline" className="border-success/40 text-success">
-          已采纳
+          {tfNow("tasks.i044", "已采纳")}
         </Badge>
       );
     case "deprecated":
       return (
         <Badge variant="outline" className="text-muted-foreground">
-          已弃用
+          {tfNow("kb.i007", "已弃用")}
         </Badge>
       );
     default:
       return (
         <Badge variant="outline" className="border-warning/40 text-warning">
-          草稿
+          {tfNow("kb.i006", "草稿")}
         </Badge>
       );
   }
@@ -220,7 +198,7 @@ function qualityBadge(score?: number) {
     <Badge
       variant={score >= 0.7 ? "default" : score >= 0.4 ? "secondary" : "outline"}
       className="font-normal text-[10px] tabular-nums"
-      title="启发式质量分（正文/命令/来源/证据强度）"
+      title={tfNow("kb.i011", "启发式质量分（正文/命令/来源/证据强度）")}
     >
       {(score * 100).toFixed(0)}
     </Badge>
@@ -329,7 +307,7 @@ export default function KnowledgePage() {
 
   const save = () => {
     if (!form.title.trim()) {
-      toast.error("标题不能为空");
+      toast.error(tfNow("kb.i012", "标题不能为空"));
       return;
     }
     setSaving(true);
@@ -337,12 +315,12 @@ export default function KnowledgePage() {
     const req = editing ? api.updateKnowledge(editing.id, body) : api.createKnowledge(body);
     req
       .then(() => {
-        toast.success(editing ? "已保存" : "已创建");
+        toast.success(editing ? tfNow("common.saved", "已保存") : tfNow("status.task.created", "已创建"));
         setSheetOpen(false);
         load();
         loadMeta();
       })
-      .catch((e: Error) => toast.error(`保存失败：${e.message}`))
+      .catch((e: Error) => toast.error(tfNow("findings.i050", "保存失败：{message}", { message: e.message })))
       .finally(() => setSaving(false));
   };
 
@@ -350,11 +328,13 @@ export default function KnowledgePage() {
     api
       .updateKnowledge(e.id, { status: next })
       .then(() => {
-        toast.success(next === "approved" ? "已采纳，之后会被 agent 检索到" : "已更新状态");
+        toast.success(
+          next === "approved" ? tfNow("kb.i013", "已采纳，之后会被 agent 检索到") : tfNow("kb.i014", "已更新状态"),
+        );
         load();
         loadMeta();
       })
-      .catch((err: Error) => toast.error(`操作失败：${err.message}`));
+      .catch((err: Error) => toast.error(tfNow("tasks.i328", "操作失败：{message}", { message: err.message })));
   };
 
   const remove = () => {
@@ -362,12 +342,12 @@ export default function KnowledgePage() {
     api
       .deleteKnowledge(pendingDelete.id)
       .then(() => {
-        toast.success("已删除");
+        toast.success(tfNow("status.intent.deleted", "已删除"));
         setPendingDelete(null);
         load();
         loadMeta();
       })
-      .catch((err: Error) => toast.error(`删除失败：${err.message}`));
+      .catch((err: Error) => toast.error(tfNow("chat.i029", "删除失败：{message}", { message: err.message })));
   };
 
   const statChip = (label: string, key: string, cls: string) => (
@@ -380,48 +360,44 @@ export default function KnowledgePage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div>
-        <div className="mb-1 font-mono text-[10px] text-muted-foreground uppercase tracking-[0.14em]">SYSTEM / KNOWLEDGE</div>
+        <div className="mb-1 font-mono text-[10px] text-muted-foreground uppercase tracking-[0.14em]">
+          SYSTEM / KNOWLEDGE
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <BookOpenIcon className="h-5 w-5 text-muted-foreground" />
-          <h1 className="font-semibold text-xl tracking-tight">知识库</h1>
-          <Badge variant="secondary">{total}</Badge>
-        </div>
-        <div className="flex items-center gap-2">
-          {statChip("已采纳", "approved", "text-success")}
-          {statChip("草稿", "draft", "text-warning")}
-          {statChip("已弃用", "deprecated", "text-muted-foreground")}
-          <Button size="sm" onClick={openCreate}>
-            <PlusIcon className="size-4" />
-            新建
-          </Button>
-        </div>
+          <div className="flex items-center gap-2">
+            <BookOpenIcon className="h-5 w-5 text-muted-foreground" />
+            <h1 className="font-semibold text-xl tracking-tight">{tfNow("nav.knowledge", "知识库")}</h1>
+            <Badge variant="secondary">{total}</Badge>
+          </div>
+          <div className="flex items-center gap-2">
+            {statChip(tfNow("tasks.i044", "已采纳"), "approved", "text-success")}
+            {statChip(tfNow("kb.i006", "草稿"), "draft", "text-warning")}
+            {statChip(tfNow("kb.i007", "已弃用"), "deprecated", "text-muted-foreground")}
+            <Button size="sm" onClick={openCreate}>
+              <PlusIcon className="size-4" />
+              {tfNow("llm.new", "新建")}
+            </Button>
+          </div>
         </div>
       </div>
 
       {retrieval ? (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-md border px-3 py-2">
-            <div className="text-muted-foreground text-xs">近 {retrieval.days} 天检索</div>
+            <div className="text-muted-foreground text-xs">{tfNow("kb.i051", "近")} {retrieval.days} {tfNow("kb.i052", "天检索")}</div>
             <div className="font-semibold text-lg tabular-nums">{retrieval.total}</div>
           </div>
           <div className="rounded-md border px-3 py-2">
-            <div className="text-muted-foreground text-xs">无结果率</div>
-            <div className="font-semibold text-lg tabular-nums">
-              {(retrieval.zero_result_rate * 100).toFixed(1)}%
-            </div>
+            <div className="text-muted-foreground text-xs">{tfNow("kb.i015", "无结果率")}</div>
+            <div className="font-semibold text-lg tabular-nums">{(retrieval.zero_result_rate * 100).toFixed(1)}%</div>
           </div>
           <div className="rounded-md border px-3 py-2">
-            <div className="text-muted-foreground text-xs">P95 延迟</div>
-            <div className="font-semibold text-lg tabular-nums">
-              {Math.round(retrieval.p95_latency_ms)}ms
-            </div>
+            <div className="text-muted-foreground text-xs">{tfNow("kb.i016", "P95 延迟")}</div>
+            <div className="font-semibold text-lg tabular-nums">{Math.round(retrieval.p95_latency_ms)}ms</div>
           </div>
           <div className="rounded-md border px-3 py-2">
-            <div className="text-muted-foreground text-xs">Actor+Task 归因率</div>
-            <div className="font-semibold text-lg tabular-nums">
-              {(retrieval.attributed_rate * 100).toFixed(1)}%
-            </div>
+            <div className="text-muted-foreground text-xs">{tfNow("kb.i017", "Actor+Task 归因率")}</div>
+            <div className="font-semibold text-lg tabular-nums">{(retrieval.attributed_rate * 100).toFixed(1)}%</div>
           </div>
         </div>
       ) : null}
@@ -430,7 +406,7 @@ export default function KnowledgePage() {
         <div className="relative max-w-sm flex-1">
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="搜索标题/正文（中文按二元组匹配）…"
+            placeholder={tfNow("kb.i018", "搜索标题/正文（中文按二元组匹配）…")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="h-8 pl-8"
@@ -447,10 +423,10 @@ export default function KnowledgePage() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部状态</SelectItem>
-            <SelectItem value="approved">已采纳</SelectItem>
-            <SelectItem value="draft">草稿</SelectItem>
-            <SelectItem value="deprecated">已弃用</SelectItem>
+            <SelectItem value="all">{tfNow("tasks.filter.allStatuses", "全部状态")}</SelectItem>
+            <SelectItem value="approved">{tfNow("tasks.i044", "已采纳")}</SelectItem>
+            <SelectItem value="draft">{tfNow("kb.i006", "草稿")}</SelectItem>
+            <SelectItem value="deprecated">{tfNow("kb.i007", "已弃用")}</SelectItem>
           </SelectContent>
         </Select>
         <Select
@@ -464,7 +440,7 @@ export default function KnowledgePage() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部分层</SelectItem>
+            <SelectItem value="all">{tfNow("kb.i019", "全部分层")}</SelectItem>
             {Object.entries(LAYER_LABELS).map(([k, v]) => (
               <SelectItem key={k} value={k}>
                 {v}
@@ -480,13 +456,13 @@ export default function KnowledgePage() {
           }}
         >
           <SelectTrigger size="sm" className="w-36">
-            <SelectValue placeholder="产品" />
+            <SelectValue placeholder={tfNow("kb.i020", "产品")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部产品</SelectItem>
+            <SelectItem value="all">{tfNow("kb.i021", "全部产品")}</SelectItem>
             {facets.products.map((f) => (
               <SelectItem key={f.value} value={f.value}>
-                {f.value} ({f.count})
+                {displayBuiltinZh(f.value)} ({f.count})
               </SelectItem>
             ))}
           </SelectContent>
@@ -499,13 +475,13 @@ export default function KnowledgePage() {
           }}
         >
           <SelectTrigger size="sm" className="w-36">
-            <SelectValue placeholder="漏洞类" />
+            <SelectValue placeholder={tfNow("kb.i022", "漏洞类")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部漏洞类</SelectItem>
+            <SelectItem value="all">{tfNow("kb.i023", "全部漏洞类")}</SelectItem>
             {facets.vuln_classes.map((f) => (
               <SelectItem key={f.value} value={f.value}>
-                {f.value} ({f.count})
+                {displayBuiltinZh(f.value)} ({f.count})
               </SelectItem>
             ))}
           </SelectContent>
@@ -521,9 +497,9 @@ export default function KnowledgePage() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="0">质量不限</SelectItem>
-            <SelectItem value="0.4">质量 ≥40</SelectItem>
-            <SelectItem value="0.7">质量 ≥70</SelectItem>
+            <SelectItem value="0">{tfNow("kb.i024", "质量不限")}</SelectItem>
+            <SelectItem value="0.4">{tfNow("kb.i025", "质量 ≥40")}</SelectItem>
+            <SelectItem value="0.7">{tfNow("kb.i026", "质量 ≥70")}</SelectItem>
           </SelectContent>
         </Select>
         <Select value={String(size)} onValueChange={(v) => setSize(Number(v))}>
@@ -533,7 +509,7 @@ export default function KnowledgePage() {
           <SelectContent>
             {PAGE_SIZES.map((n) => (
               <SelectItem key={n} value={String(n)}>
-                {n} / 页
+                {n} {tfNow("traffic.perPage", "/ 页")}
               </SelectItem>
             ))}
           </SelectContent>
@@ -572,22 +548,27 @@ export default function KnowledgePage() {
         <Table className="table-fixed">
           <TableHeader>
             <TableRow>
-              <TableHead>标题</TableHead>
-              <TableHead className="hidden w-16 sm:table-cell">分层</TableHead>
-              <TableHead className="hidden w-20 sm:table-cell">状态</TableHead>
-              <TableHead className="hidden w-28 md:table-cell">来源</TableHead>
-              <TableHead className="hidden w-40 lg:table-cell">产品 / 漏洞类</TableHead>
-              <TableHead className="hidden w-14 text-right md:table-cell">质量</TableHead>
-              <TableHead className="hidden w-12 text-right sm:table-cell">采纳</TableHead>
-              <TableHead className="hidden w-28 lg:table-cell">更新</TableHead>
-              <TableHead className="w-24 text-right">操作</TableHead>
+              <TableHead>{tfNow("assets.i022", "标题")}</TableHead>
+              <TableHead className="hidden w-16 sm:table-cell">{tfNow("kb.i027", "分层")}</TableHead>
+              <TableHead className="hidden w-20 sm:table-cell">{tfNow("tasks.table.status", "状态")}</TableHead>
+              <TableHead className="hidden w-28 md:table-cell">{tfNow("shell.egress.sourcePrefix", "来源")}</TableHead>
+              <TableHead className="hidden w-40 lg:table-cell">{tfNow("kb.i028", "产品 / 漏洞类")}</TableHead>
+              <TableHead className="hidden w-14 text-right md:table-cell">{tfNow("kb.i029", "质量")}</TableHead>
+              <TableHead className="hidden w-12 text-right sm:table-cell">{tfNow("kb.i030", "采纳")}</TableHead>
+              <TableHead className="hidden w-28 lg:table-cell">{tfNow("tasks.i504", "更新")}</TableHead>
+              <TableHead className="w-24 text-right">{tfNow("common.actions", "操作")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {items.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} className="h-32 whitespace-normal text-center text-muted-foreground text-sm">
-                  {loading ? "加载中…" : "暂无知识条目。启动时会导入随包分发的 3 个 kb-pack（草稿/已采纳按 manifest）；也可点「新建」手工录入。"}
+                  {loading
+                    ? tfNow("common.loading", "加载中…")
+                    : tfNow(
+                        "kb.i031",
+                        "暂无知识条目。启动时会导入随包分发的 3 个 kb-pack（草稿/已采纳按 manifest）；也可点「新建」手工录入。",
+                      )}
                 </TableCell>
               </TableRow>
             ) : (
@@ -598,9 +579,7 @@ export default function KnowledgePage() {
                       {e.title}
                     </div>
                     {e.description ? (
-                      <div className="mt-0.5 line-clamp-1 text-muted-foreground text-xs">
-                        {e.description}
-                      </div>
+                      <div className="mt-0.5 line-clamp-1 text-muted-foreground text-xs">{e.description}</div>
                     ) : null}
                     <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground sm:hidden">
                       <span>{STATUS_LABELS[e.status] ?? e.status}</span>
@@ -633,7 +612,7 @@ export default function KnowledgePage() {
                       ))}
                       {(e.vuln_classes ?? []).slice(0, 2).map((c) => (
                         <Badge key={`c-${c}`} variant="outline" className="font-normal text-[10px]">
-                          {c}
+                          {displayBuiltinZh(c)}
                         </Badge>
                       ))}
                     </div>
@@ -650,7 +629,7 @@ export default function KnowledgePage() {
                           variant="ghost"
                           size="icon"
                           className="size-7"
-                          title="采纳（之后会被 agent 检索）"
+                          title={tfNow("kb.i032", "采纳（之后会被 agent 检索）")}
                           onClick={() => quickStatus(e, "approved")}
                         >
                           <CheckIcon className="size-3.5" />
@@ -660,7 +639,7 @@ export default function KnowledgePage() {
                         variant="ghost"
                         size="icon"
                         className="size-7"
-                        title="编辑"
+                        title={tfNow("common.edit", "编辑")}
                         onClick={() => openEdit(e)}
                       >
                         <PencilIcon className="size-3.5" />
@@ -669,7 +648,7 @@ export default function KnowledgePage() {
                         variant="ghost"
                         size="icon"
                         className="size-7 text-destructive"
-                        title="删除"
+                        title={tfNow("common.delete", "删除")}
                         onClick={() => setPendingDelete(e)}
                       >
                         <Trash2Icon className="size-3.5" />
@@ -686,37 +665,40 @@ export default function KnowledgePage() {
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent className="flex w-full flex-col overflow-y-auto data-[side=right]:w-full! data-[side=right]:sm:max-w-2xl!">
           <SheetHeader>
-            <SheetTitle>{editing ? "编辑知识条目" : "新建知识条目"}</SheetTitle>
+            <SheetTitle>{editing ? tfNow("kb.i033", "编辑知识条目") : tfNow("kb.i034", "新建知识条目")}</SheetTitle>
             <SheetDescription>
               {editing
-                ? `#${editing.id} · ${ORIGIN_LABELS[editing.origin] ?? editing.origin} · 采纳后 agent 才能检索到`
-                : "人工录入默认直接采纳。标题是去重键：同标题不会重复创建。"}
+                ? tfNow("kb.i035", "#{id} · {origin} · 采纳后 agent 才能检索到", {
+                    id: editing.id,
+                    origin: ORIGIN_LABELS[editing.origin] ?? editing.origin,
+                  })
+                : tfNow("kb.i036", "人工录入默认直接采纳。标题是去重键：同标题不会重复创建。")}
             </SheetDescription>
           </SheetHeader>
 
           <div className="flex flex-col gap-4 px-1 py-2">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="kb-title">标题（必填，同标题视为同一条）</Label>
+              <Label htmlFor="kb-title">{tfNow("kb.i037", "标题（必填，同标题视为同一条）")}</Label>
               <Input
                 id="kb-title"
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
-                placeholder="如：Nacos 未授权/默认 token 密钥"
+                placeholder={tfNow("kb.i038", "如：Nacos 未授权/默认 token 密钥")}
               />
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="kb-desc">一句话说明</Label>
+              <Label htmlFor="kb-desc">{tfNow("kb.i039", "一句话说明")}</Label>
               <Input
                 id="kb-desc"
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="这条知识解决什么问题"
+                placeholder={tfNow("kb.i040", "这条知识解决什么问题")}
               />
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="kb-detail">正文（markdown：适用条件、步骤、验证、边界）</Label>
+              <Label htmlFor="kb-detail">{tfNow("kb.i041", "正文（markdown：适用条件、步骤、验证、边界）")}</Label>
               <Textarea
                 id="kb-detail"
                 value={form.detail}
@@ -726,7 +708,7 @@ export default function KnowledgePage() {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="kb-cmds">可复现命令（一行一条，用 {"{{TARGET}}"} 表示目标）</Label>
+              <Label htmlFor="kb-cmds">{tfNow("kb.i053", "可复现命令（一行一条，用")} {"{{TARGET}}"} {tfNow("kb.i054", "表示目标）")}</Label>
               <Textarea
                 id="kb-cmds"
                 value={form.commandsText}
@@ -738,7 +720,7 @@ export default function KnowledgePage() {
 
             <div className="grid grid-cols-2 gap-4">
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-tags">标签（逗号分隔）</Label>
+                <Label htmlFor="kb-tags">{tfNow("kb.i042", "标签（逗号分隔）")}</Label>
                 <Input
                   id="kb-tags"
                   value={form.tagsText}
@@ -747,7 +729,7 @@ export default function KnowledgePage() {
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label>分层</Label>
+                <Label>{tfNow("kb.i027", "分层")}</Label>
                 <Select value={form.layer} onValueChange={(v) => setForm({ ...form, layer: v })}>
                   <SelectTrigger>
                     <SelectValue />
@@ -765,7 +747,7 @@ export default function KnowledgePage() {
 
             <div className="grid grid-cols-2 gap-4">
               <div className="flex flex-col gap-1.5">
-                <Label>状态</Label>
+                <Label>{tfNow("tasks.table.status", "状态")}</Label>
                 <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v })}>
                   <SelectTrigger>
                     <SelectValue />
@@ -780,35 +762,32 @@ export default function KnowledgePage() {
                 </Select>
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label>证据强度</Label>
-                <Select
-                  value={form.confidence}
-                  onValueChange={(v) => setForm({ ...form, confidence: v })}
-                >
+                <Label>{tfNow("kb.i043", "证据强度")}</Label>
+                <Select value={form.confidence} onValueChange={(v) => setForm({ ...form, confidence: v })}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="observed">observed（直接看到/跑通）</SelectItem>
-                    <SelectItem value="inferred">inferred（据现象推断）</SelectItem>
+                    <SelectItem value="observed">{tfNow("kb.i044", "observed（直接看到/跑通）")}</SelectItem>
+                    <SelectItem value="inferred">{tfNow("kb.i045", "inferred（据现象推断）")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="kb-source">来源</Label>
+              <Label htmlFor="kb-source">{tfNow("shell.egress.sourcePrefix", "来源")}</Label>
               <Input
                 id="kb-source"
                 value={form.source}
                 onChange={(e) => setForm({ ...form, source: e.target.value })}
-                placeholder="writeup URL / CVE 编号 / 实战:任务#id"
+                placeholder={tfNow("kb.i046", "writeup URL / CVE 编号 / 实战:任务#id")}
               />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-products">产品 facets（逗号分隔）</Label>
+                <Label htmlFor="kb-products">{tfNow("kb.i047", "产品 facets（逗号分隔）")}</Label>
                 <Input
                   id="kb-products"
                   value={form.productsText}
@@ -817,7 +796,7 @@ export default function KnowledgePage() {
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-classes">漏洞类 facets（逗号分隔）</Label>
+                <Label htmlFor="kb-classes">{tfNow("kb.i048", "漏洞类 facets（逗号分隔）")}</Label>
                 <Input
                   id="kb-classes"
                   value={form.vulnClassesText}
@@ -829,7 +808,7 @@ export default function KnowledgePage() {
 
             <div className="grid grid-cols-3 gap-4">
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-platforms">平台</Label>
+                <Label htmlFor="kb-platforms">{tfNow("tasks.i163", "平台")}</Label>
                 <Input
                   id="kb-platforms"
                   value={form.platformsText}
@@ -847,7 +826,7 @@ export default function KnowledgePage() {
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="kb-license">许可证</Label>
+                <Label htmlFor="kb-license">{tfNow("kb.i049", "许可证")}</Label>
                 <Input
                   id="kb-license"
                   value={form.license}
@@ -860,11 +839,11 @@ export default function KnowledgePage() {
 
           <SheetFooter className="flex-row justify-end gap-2">
             <Button variant="outline" onClick={() => setSheetOpen(false)}>
-              取消
+              {tfNow("common.cancel", "取消")}
             </Button>
             <Button onClick={save} disabled={saving}>
               {saving && <Loader2Icon className="size-4 animate-spin" />}
-              保存
+              {tfNow("common.save", "保存")}
             </Button>
           </SheetFooter>
         </SheetContent>
@@ -873,14 +852,14 @@ export default function KnowledgePage() {
       <AlertDialog open={!!pendingDelete} onOpenChange={(o) => !o && setPendingDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除知识条目</AlertDialogTitle>
+            <AlertDialogTitle>{tfNow("kb.i050", "删除知识条目")}</AlertDialogTitle>
             <AlertDialogDescription>
-              将删除「{pendingDelete?.title}」。删除后不可恢复；如果只是不想让它被检索，建议改为「已弃用」。
+              {tfNow("kb.i055", "将删除「")}{pendingDelete?.title}{tfNow("kb.i056", "」。删除后不可恢复；如果只是不想让它被检索，建议改为「已弃用」。")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={remove}>删除</AlertDialogAction>
+            <AlertDialogCancel>{tfNow("common.cancel", "取消")}</AlertDialogCancel>
+            <AlertDialogAction onClick={remove}>{tfNow("common.delete", "删除")}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -6,6 +6,7 @@ import { CopyIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { formatJsonForDisplay, parseEvidence } from "@/lib/evidence-format";
+import { tfNow } from "@/lib/i18n/now";
 import { cn } from "@/lib/utils";
 
 // EvidenceView 把 agent 写的 evidence 自由文本（curl 命令 + # 小节注释 + JSON
@@ -36,8 +37,8 @@ export function EvidenceView({ text, className }: { text: string; className?: st
         variant="ghost"
         size="icon-sm"
         className="absolute top-1 right-1 z-10"
-        aria-label="复制证据原文"
-        title="复制原文"
+        aria-label={tfNow("shell.i071", "复制证据原文")}
+        title={tfNow("chain.i021", "复制原文")}
         onClick={() => void copy()}
       >
         <CopyIcon className={copied ? "text-primary" : undefined} />

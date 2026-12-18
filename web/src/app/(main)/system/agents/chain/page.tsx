@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
+import { tfNow } from "@/lib/i18n/now";
 import type { Agent, LLMProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -158,7 +159,7 @@ function ChainPageInner() {
   // 关系图放不下时不再用 disabled 静默挡掉点击：按钮仍可点，点了给出原因。
   async function requestView(next: View) {
     if (next === "map" && mapUnavailable) {
-      toast.warning("窗口太窄：关系图至少需要 520px，请拉宽窗口或改用清单");
+      toast.warning(tfNow("ag.i001", "窗口太窄：关系图至少需要 520px，请拉宽窗口或改用清单"));
       return;
     }
     await setView(next);
@@ -174,7 +175,7 @@ function ChainPageInner() {
     if (!mapUnavailable) return;
     if (!mapFallbackNotified.current) {
       mapFallbackNotified.current = true;
-      toast.warning("窗口太窄，关系图无法显示，已切回清单（至少需要 520px）");
+      toast.warning(tfNow("ag.i002", "窗口太窄，关系图无法显示，已切回清单（至少需要 520px）"));
     }
     router.replace(url({ view: "list" }));
   }, [view, mapUnavailable, router, url]);
@@ -187,18 +188,18 @@ function ChainPageInner() {
     <div ref={shellRef} className="flex flex-col" style={{ height }}>
       <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-3 border-b pb-2.5">
         <Button asChild variant="ghost" size="icon-sm" className={focusRing}>
-          <Link href="/system/agents" aria-label="返回 Agent 列表">
+          <Link href="/system/agents" aria-label={tfNow("ag.i003", "返回 Agent 列表")}>
             <ArrowLeftIcon className="size-4" />
           </Link>
         </Button>
-        <h1 className="whitespace-nowrap font-semibold text-xl tracking-tight">全链路</h1>
+        <h1 className="whitespace-nowrap font-semibold text-xl tracking-tight">{tfNow("ag.i004", "全链路")}</h1>
 
         <Select value={key} onValueChange={switchAgent}>
           <SelectTrigger
             className={cn("h-8 w-full max-w-60 text-xs", focusRing)}
-            aria-label="切换 Agent"
+            aria-label={tfNow("ag.i005", "切换 Agent")}
           >
-            <SelectValue placeholder="选择 Agent" />
+            <SelectValue placeholder={tfNow("ag.i006", "选择 Agent")} />
           </SelectTrigger>
           <SelectContent>
             {builtin.map((a) => (
@@ -219,16 +220,16 @@ function ChainPageInner() {
         <Select value={profileParam || "__none__"} onValueChange={setProfile}>
           <SelectTrigger
             className={cn("h-8 w-full max-w-60 font-mono text-xs", focusRing)}
-            aria-label="预览 LLM 配置（不改变绑定）"
-            title="预览不改变 Agent 绑定；在预览中保存独立提示词会写入（本 Agent × 预览配置）的覆盖"
+            aria-label={tfNow("ag.i007", "预览 LLM 配置（不改变绑定）")}
+            title={tfNow("ag.i008", "预览不改变 Agent 绑定；在预览中保存独立提示词会写入（本 Agent × 预览配置）的覆盖")}
           >
             <span className="shrink-0 text-muted-foreground">
-              {profileParam ? "预览中" : "预览配置"}
+              {profileParam ? tfNow("ag.i009", "预览中") : tfNow("ag.i010", "预览配置")}
             </span>
-            <SelectValue placeholder="不预览" />
+            <SelectValue placeholder={tfNow("ag.i011", "不预览")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__none__">不预览（按实际解析）</SelectItem>
+            <SelectItem value="__none__">{tfNow("ag.i012", "不预览（按实际解析）")}</SelectItem>
             {profiles.map((p) => (
               <SelectItem key={p.id} value={p.id}>
                 <span className="truncate">{p.name}</span>
@@ -241,7 +242,7 @@ function ChainPageInner() {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="清除预览"
+            aria-label={tfNow("ag.i013", "清除预览")}
             className={focusRing}
             onClick={() => setProfile("__none__")}
           >
@@ -249,12 +250,16 @@ function ChainPageInner() {
           </Button>
         )}
 
-        <div className="inline-flex shrink-0 items-center gap-0.5 rounded-md border p-0.5" role="tablist" aria-label="视图">
+        <div
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-md border p-0.5"
+          role="tablist"
+          aria-label={tfNow("ag.i014", "视图")}
+        >
           {(
             [
-              ["list", "清单"],
-              ["map", "关系图"],
-              ["route", "LLM 路由"],
+              ["list", tfNow("ag.i015", "清单")],
+              ["map", tfNow("ag.i016", "关系图")],
+              ["route", tfNow("ag.i017", "LLM 路由")],
             ] as const
           ).map(([v, label]) => (
             <Button
@@ -265,7 +270,9 @@ function ChainPageInner() {
               role="tab"
               aria-selected={view === v}
               aria-disabled={v === "map" && mapUnavailable ? true : undefined}
-              title={v === "map" && mapUnavailable ? "舞台太窄（小于 520px），关系图不提供" : undefined}
+              title={
+                v === "map" && mapUnavailable ? tfNow("ag.i018", "舞台太窄（小于 520px），关系图不提供") : undefined
+              }
               onClick={() => requestView(v)}
             >
               {label}
@@ -284,7 +291,7 @@ function ChainPageInner() {
                 focusRing,
                 attention > 0 ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground",
               )}
-              title="回到总览"
+              title={tfNow("ag.i019", "回到总览")}
               onClick={() => {
                 void (async () => {
                   if (!(await guard())) return;
@@ -296,17 +303,19 @@ function ChainPageInner() {
               {attention > 0 ? (
                 <>
                   <TriangleAlertIcon className="size-3.5" aria-hidden="true" />
-                  需注意 {attention}
+                  {tfNow("ag.i195", "需注意")} {attention}
                 </>
               ) : (
-                "正常"
+                tfNow("vi.ok", "正常")
               )}
-              {pc.stale && !compact && <span className="text-muted-foreground">· 数据可能已过期</span>}
+              {pc.stale && !compact && (
+                <span className="text-muted-foreground">{tfNow("ag.i020", "· 数据可能已过期")}</span>
+              )}
             </button>
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label="刷新"
+              aria-label={tfNow("common.refresh", "刷新")}
               disabled={pc.loading}
               className={focusRing}
               onClick={() => {
@@ -322,14 +331,14 @@ function ChainPageInner() {
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="icon-sm" variant="ghost" aria-label="更多" className={focusRing}>
+            <Button size="icon-sm" variant="ghost" aria-label={tfNow("common.more", "更多")} className={focusRing}>
               <MoreHorizontalIcon className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem asChild>
               <Link href={`/system/agents/detail?key=${encodeURIComponent(key)}`}>
-                <SlidersHorizontalIcon /> 去 Agent 配置
+                <SlidersHorizontalIcon /> {tfNow("ag.i196", "去 Agent 配置")}
               </Link>
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -357,7 +366,7 @@ function ChainPageInner() {
 // 骨架而不是 null：换视图/首屏取数期间要看得见"正在发生什么"。
 function ChainPageSkeleton() {
   return (
-    <div className="flex flex-col gap-3" role="status" aria-busy="true" aria-label="加载中">
+    <div className="flex flex-col gap-3" role="status" aria-busy="true" aria-label={tfNow("ag.i021", "加载中")}>
       <div className="h-8 w-40 animate-pulse rounded-md bg-muted" />
       <div className="h-20 animate-pulse rounded-lg bg-muted" />
       <div className="h-20 animate-pulse rounded-lg bg-muted" />

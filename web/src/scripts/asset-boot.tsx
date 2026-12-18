@@ -23,11 +23,12 @@ export function AssetBootScript() {
             "z-index:2147483647;max-width:92vw;display:flex;align-items:center;gap:12px;" +
             "padding:10px 14px;border-radius:8px;background:#18181b;color:#fafafa;" +
             "font:13px/1.5 system-ui,-apple-system,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35)";
+          var zh = String(navigator.language || "").toLowerCase().indexOf("zh") === 0;
           var text = document.createElement("span");
-          text.textContent = "页面脚本加载失败，可能不是最新版本。";
+          text.textContent = zh ? "页面脚本加载失败，可能不是最新版本。" : "Page script failed to load — it may be outdated.";
           var button = document.createElement("button");
           button.type = "button";
-          button.textContent = "重新加载";
+          button.textContent = zh ? "重新加载" : "Reload";
           button.style.cssText = "flex:none;padding:4px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.4);" +
             "background:rgba(255,255,255,.12);color:inherit;font:inherit;cursor:pointer";
           button.onclick = function () { window.location.reload(); };

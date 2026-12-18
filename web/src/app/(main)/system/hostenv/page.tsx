@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
+import { tfNow } from "@/lib/i18n/now";
 import type { HostenvStatus, HostTool, InstallJob, ProxyCheckResult } from "@/lib/types";
 
 import { HostFixSheet } from "./host-fix-sheet";
@@ -32,11 +33,11 @@ import { InstallSources } from "./install-sources";
 const TERMINAL_STATES = new Set(["done", "failed", "cancelled"]);
 
 const KIND_LABEL: Record<HostTool["kind"], string> = {
-  apt: "系统源",
+  apt: tfNow("he.i020", "系统源"),
   github: "GitHub Release",
   pip: "pip",
-  script: "安装脚本",
-  manual: "手工安装",
+  script: tfNow("he.i021", "安装脚本"),
+  manual: tfNow("he.i022", "手工安装"),
 };
 
 // 攻击面分类。顺序按攻击流程排：先摸清面(网络/DNS)→ 再打(Web/凭据)
@@ -58,19 +59,19 @@ const CATEGORY_ORDER: HostTool["category"][] = [
 ];
 
 const CATEGORY_LABEL: Record<HostTool["category"], string> = {
-  network: "网络与主机",
-  dns: "子域名与 DNS",
-  web: "Web 应用",
-  cred: "凭据与口令",
-  code: "代码与密钥",
-  exploit: "漏洞利用",
-  middleware: "中间件协议",
-  mobile: "移动端逆向",
-  pivot: "内网与隧道",
-  oob: "外带与回连",
-  material: "资料与字典",
-  runtime: "通用与运行时",
-  "": "其他",
+  network: tfNow("he.i023", "网络与主机"),
+  dns: tfNow("he.i024", "子域名与 DNS"),
+  web: tfNow("he.i025", "Web 应用"),
+  cred: tfNow("he.i026", "凭据与口令"),
+  code: tfNow("he.i027", "代码与密钥"),
+  exploit: tfNow("he.i028", "漏洞利用"),
+  middleware: tfNow("he.i029", "中间件协议"),
+  mobile: tfNow("he.i030", "移动端逆向"),
+  pivot: tfNow("he.i031", "内网与隧道"),
+  oob: tfNow("he.i032", "外带与回连"),
+  material: tfNow("he.i033", "资料与字典"),
+  runtime: tfNow("he.i034", "通用与运行时"),
+  "": tfNow("tasks.i158", "其他"),
 };
 
 // 宿主环境:工具体检。二进制部署形态下系统里装了什么,agent 就能经 Bash
@@ -120,9 +121,7 @@ export default function HostEnvPage() {
       return;
     }
     const timer = setInterval(async () => {
-      const results = await Promise.allSettled(
-        activeJobs.map((j) => api.hostenvJob(j.id)),
-      );
+      const results = await Promise.allSettled(activeJobs.map((j) => api.hostenvJob(j.id)));
       let sawTerminal = false;
       setJobsByTool((prev) => {
         const next = { ...prev };
@@ -134,9 +133,10 @@ export default function HostEnvPage() {
           next[j.tool_id] = j;
           if (TERMINAL_STATES.has(j.state)) {
             sawTerminal = true;
-            if (j.state === "done") toast.success(`${j.tool_name} 安装完成`);
-            else if (j.state === "failed") toast.error(`${j.tool_name} 安装失败`);
-            else toast.info(`${j.tool_name} 安装已取消`);
+            if (j.state === "done") toast.success(tfNow("he.i035", "{toolName} 安装完成", { toolName: j.tool_name }));
+            else if (j.state === "failed")
+              toast.error(tfNow("he.i036", "{toolName} 安装失败", { toolName: j.tool_name }));
+            else toast.info(tfNow("he.i037", "{toolName} 安装已取消", { toolName: j.tool_name }));
           }
         }
         return next;
@@ -158,7 +158,7 @@ export default function HostEnvPage() {
       toast.success(tf("he.proxySaved", "装机代理已保存"));
       refresh();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "保存失败");
+      toast.error(e instanceof Error ? e.message : tfNow("common.saveFailed", "保存失败"));
     } finally {
       setSavingProxy(false);
     }
@@ -172,10 +172,18 @@ export default function HostEnvPage() {
     try {
       const r = await api.hostenvProxyCheck(proxyInput.trim());
       setProxyCheck(r);
-      if (r.ok) toast.success(`代理可用${r.exit_ip ? `（出口 ${r.exit_ip}）` : ""}`);
-      else toast.error(`代理不可用：${r.error || r.hint || "未知原因"}`);
+      if (r.ok)
+        toast.success(
+          tfNow("he.i038", "代理可用{exitIp}", {
+            exitIp: r.exit_ip ? tfNow("he.i039", "（出口 {exitIp}）", { exitIp: r.exit_ip }) : "",
+          }),
+        );
+      else
+        toast.error(
+          tfNow("he.i040", "代理不可用：{hint}", { hint: r.error || r.hint || tfNow("he.i041", "未知原因") }),
+        );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "测试失败");
+      toast.error(e instanceof Error ? e.message : tfNow("he.i042", "测试失败"));
     } finally {
       setTestingProxy(false);
     }
@@ -187,7 +195,7 @@ export default function HostEnvPage() {
       setJobsByTool((prev) => ({ ...prev, [tool.id]: j }));
       setSelectedJobTool(tool.id);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "发起安装失败");
+      toast.error(e instanceof Error ? e.message : tfNow("he.i043", "发起安装失败"));
     }
   };
 
@@ -223,16 +231,21 @@ export default function HostEnvPage() {
       if (startedList.length > 0) setSelectedJobTool(startedList[0].tool_id);
       if (skippedList.length > 0) {
         toast.warning(
-          `${startedList.length} 项已加入安装队列；${skippedList.length} 项跳过（${skippedList
-            .slice(0, 3)
-            .map((x) => x.tool_id)
-            .join("、")}${skippedList.length > 3 ? " 等" : ""}）`,
+          tfNow("he.i044", "{length} 项已加入安装队列；{length2} 项跳过（{join}{length3}）", {
+            length: startedList.length,
+            length2: skippedList.length,
+            join: skippedList
+              .slice(0, 3)
+              .map((x) => x.tool_id)
+              .join("、"),
+            length3: skippedList.length > 3 ? tfNow("chat.i033", " 等") : "",
+          }),
         );
       } else {
-        toast.success(`${startedList.length} 项已加入安装队列，将依次执行`);
+        toast.success(tfNow("he.i045", "{length} 项已加入安装队列，将依次执行", { length: startedList.length }));
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "批量安装发起失败");
+      toast.error(e instanceof Error ? e.message : tfNow("he.i046", "批量安装发起失败"));
     } finally {
       setBatchBusy(false);
     }
@@ -277,8 +290,7 @@ export default function HostEnvPage() {
     () => (inv?.tools ?? []).filter((t) => !t.available && t.installable),
     [inv?.tools],
   );
-  const toolJobState = (id: string): InstallJob["state"] | null =>
-    jobsByTool[id]?.state ?? null;
+  const toolJobState = (id: string): InstallJob["state"] | null => jobsByTool[id]?.state ?? null;
   const selectedJob = selectedJobTool ? (jobsByTool[selectedJobTool] ?? null) : null;
 
   // 折叠状态：默认全展开。用户来这里通常是查「缺什么」，藏起来反而添乱。
@@ -300,9 +312,7 @@ export default function HostEnvPage() {
             <CardTitle className="flex items-center gap-2 text-sm">
               <MonitorCog className="size-4" /> {t("he.title")}
             </CardTitle>
-            <CardDescription className="mt-1">
-              {t("he.subtitle")}
-            </CardDescription>
+            <CardDescription className="mt-1">{t("he.subtitle")}</CardDescription>
           </div>
           <div className="flex items-center gap-2">
             {inv && (
@@ -318,12 +328,7 @@ export default function HostEnvPage() {
               </Button>
             )}
             {installerReady && missingInstallable.length > 0 && (
-              <Button
-                size="sm"
-                variant="default"
-                disabled={installing}
-                onClick={() => installMany(missingInstallable)}
-              >
+              <Button size="sm" variant="default" disabled={installing} onClick={() => installMany(missingInstallable)}>
                 {installing ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
                 {tf("he.installMissingN", "一键安装缺失（{n}）", { n: missingInstallable.length })}
               </Button>
@@ -354,12 +359,16 @@ export default function HostEnvPage() {
                         title={proxyCheck.hint || proxyCheck.error || ""}
                       >
                         {proxyCheck.ok
-                          ? `可用${proxyCheck.latency_ms ? ` · ${proxyCheck.latency_ms}ms` : ""}`
-                          : "不可用"}
+                          ? tfNow("he.i047", "可用{ms}", {
+                              ms: proxyCheck.latency_ms ? ` · ${proxyCheck.latency_ms}ms` : "",
+                            })
+                          : tfNow("he.i048", "不可用")}
                       </Badge>
                     )}
                     <span className="text-muted-foreground text-xs">
-                      {installerReady ? "用于工具安装和程序更新" : "工具安装需宿主助手，程序更新仍可使用此代理"}
+                      {installerReady
+                        ? tfNow("he.i049", "用于工具安装和程序更新")
+                        : tfNow("he.i050", "工具安装需宿主助手，程序更新仍可使用此代理")}
                     </span>
                   </div>
                 </div>
@@ -368,7 +377,7 @@ export default function HostEnvPage() {
                     id="install-proxy"
                     autoComplete="off"
                     className="font-mono text-xs"
-                    placeholder="http://10.0.0.14:7897 或 socks5://host:1080"
+                    placeholder={tfNow("he.i051", "http://10.0.0.14:7897 或 socks5://host:1080")}
                     value={proxyInput}
                     disabled={!loaded || savingProxy}
                     onChange={(e) => {
@@ -398,18 +407,18 @@ export default function HostEnvPage() {
                 </div>
                 {proxyCheck && !proxyCheck.ok && (
                   <p className="text-destructive text-xs">
-                    {proxyCheck.error || "代理不可用"}
+                    {proxyCheck.error || tfNow("he.i052", "代理不可用")}
                     {proxyCheck.hint ? ` — ${proxyCheck.hint}` : ""}
                   </p>
                 )}
                 {proxyCheck?.ok && proxyCheck.exit_ip && (
                   <p className="text-muted-foreground text-xs">
-                    出口 IP: <span className="font-mono">{proxyCheck.exit_ip}</span>
+                    {tfNow("he.i062", "出口 IP:")} <span className="font-mono">{proxyCheck.exit_ip}</span>
                   </p>
                 )}
                 <p className="text-muted-foreground text-xs">
-                  留空时使用部署环境中的 <code>POJUN_INSTALL_PROXY</code>（如有设置）。修改后可先点「测试」检查代理通路，
-                  保存后回到「版本与更新」重试 GitHub 连接。
+                  {tfNow("he.i063", "留空时使用部署环境中的")} <code>POJUN_INSTALL_PROXY</code>
+                  {tfNow("he.i064", "（如有设置）。修改后可先点「测试」检查代理通路， 保存后回到「版本与更新」重试 GitHub 连接。")}
                 </p>
               </div>
 
@@ -417,7 +426,9 @@ export default function HostEnvPage() {
                 <InstallSources
                   sources={inv.installer.sources ?? { apt: "", pypi: "" }}
                   supported={!!inv.installer.sources_supported}
-                  onSaved={(sources) => setInv((prev) => prev && { ...prev, installer: { ...prev.installer, sources } })}
+                  onSaved={(sources) =>
+                    setInv((prev) => prev && { ...prev, installer: { ...prev.installer, sources } })
+                  }
                 />
               )}
 
@@ -427,7 +438,7 @@ export default function HostEnvPage() {
                   {inv.deploy_mode === "docker" && (
                     <span className="text-muted-foreground">
                       {" "}
-                      容器镜像里的工具是构建时固化的，需要额外工具请基于官方镜像自建。
+                      {tfNow("he.i065", "容器镜像里的工具是构建时固化的，需要额外工具请基于官方镜像自建。")}
                     </span>
                   )}
                 </div>
@@ -435,16 +446,18 @@ export default function HostEnvPage() {
 
               {installerReady && inv?.installer.upgrade_required && (
                 <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                  助手版本较旧，不具备自我换装能力，因此无法随主程序自动升级。 在服务器上重跑一次{" "}
-                  <code className="font-mono">install.sh</code> 完成引导后， 之后每次发版助手都会自动跟随。
+                  {tfNow("he.i066", "助手版本较旧，不具备自我换装能力，因此无法随主程序自动升级。 在服务器上重跑一次")}{" "}
+                  <code className="font-mono">install.sh</code> {tfNow("he.i067", "完成引导后， 之后每次发版助手都会自动跟随。")}
                 </div>
               )}
 
               <p className="text-muted-foreground text-sm">
-                {t("he.availablePrefix")} <span className="font-medium text-foreground">{available.length}</span> / {inv?.tools.length ?? 0}
+                {t("he.availablePrefix")} <span className="font-medium text-foreground">{available.length}</span> /{" "}
+                {inv?.tools.length ?? 0}
                 {missing.length > 0 && (
                   <span className="ml-3">
-                    {tf("he.missingN", "缺失 {n} 项", { n: missing.length })}{installerReady ? tf("he.canInstall", "，可一键安装") : ""}
+                    {tf("he.missingN", "缺失 {n} 项", { n: missing.length })}
+                    {installerReady ? tf("he.canInstall", "，可一键安装") : ""}
                   </span>
                 )}
               </p>
@@ -469,28 +482,25 @@ export default function HostEnvPage() {
                           />
                           <span className="font-medium text-sm">{CATEGORY_LABEL[g.category]}</span>
                           <span className="text-muted-foreground text-xs">
-                            {okCount}/{g.tools.length} 可用
+                            {okCount}/{g.tools.length} {tfNow("he.available", "可用")}
                             {g.tools.length - okCount > 0 && (
                               <span className="ml-1 text-amber-600 dark:text-amber-400">
-                                缺 {g.tools.length - okCount}
+                                {tfNow("he.i068", "缺")} {g.tools.length - okCount}
                               </span>
                             )}
                           </span>
                         </button>
-                        {installerReady &&
-                          g.tools.some((t) => !t.available && t.installable) && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 px-2 text-xs"
-                              disabled={installing}
-                              onClick={() =>
-                                installMany(g.tools.filter((t) => !t.available && t.installable))
-                              }
-                            >
-                              {tf("he.installGroup", "装齐本组")}
-                            </Button>
-                          )}
+                        {installerReady && g.tools.some((t) => !t.available && t.installable) && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs"
+                            disabled={installing}
+                            onClick={() => installMany(g.tools.filter((t) => !t.available && t.installable))}
+                          >
+                            {tf("he.installGroup", "装齐本组")}
+                          </Button>
+                        )}
                       </div>
                       {!isCollapsed && (
                         <Table>
@@ -509,7 +519,11 @@ export default function HostEnvPage() {
                                 <TableCell className="font-mono text-sm">{t.bin}</TableCell>
                                 <TableCell className="text-muted-foreground text-sm">{t.purpose}</TableCell>
                                 <TableCell>
-                                  {t.available ? <Badge>{tf("he.available", "可用")}</Badge> : <Badge variant="outline">{tf("he.missing", "缺失")}</Badge>}
+                                  {t.available ? (
+                                    <Badge>{tf("he.available", "可用")}</Badge>
+                                  ) : (
+                                    <Badge variant="outline">{tf("he.missing", "缺失")}</Badge>
+                                  )}
                                 </TableCell>
                                 <TableCell className="text-muted-foreground text-xs">
                                   {t.available ? (
@@ -531,17 +545,16 @@ export default function HostEnvPage() {
                                       disabled={installing}
                                       onClick={() => install(t)}
                                     >
-                                      {toolJobState(t.id) &&
-                                      !TERMINAL_STATES.has(toolJobState(t.id)!) ? (
+                                      {toolJobState(t.id) && !TERMINAL_STATES.has(toolJobState(t.id)!) ? (
                                         <Loader2Icon className="animate-spin" />
                                       ) : (
                                         <DownloadIcon />
                                       )}
                                       {toolJobState(t.id) === "queued"
-                                        ? "排队中"
+                                        ? tfNow("status.task.queued", "排队中")
                                         : toolJobState(t.id) === "running"
-                                          ? "安装中"
-                                          : "安装"}
+                                          ? tfNow("he.i053", "安装中")
+                                          : tfNow("he.i054", "安装")}
                                     </Button>
                                   )}
                                 </TableCell>
@@ -580,11 +593,7 @@ export default function HostEnvPage() {
                     >
                       <Badge
                         variant={
-                          j.tool_id === selectedJobTool
-                            ? "default"
-                            : j.state === "failed"
-                              ? "destructive"
-                              : "outline"
+                          j.tool_id === selectedJobTool ? "default" : j.state === "failed" ? "destructive" : "outline"
                         }
                       >
                         {j.state === "running" && <Loader2Icon className="mr-1 size-3 animate-spin" />}
@@ -597,7 +606,7 @@ export default function HostEnvPage() {
             <div className="flex items-center gap-2">
               {selectedJob && !TERMINAL_STATES.has(selectedJob.state) && (
                 <Button size="sm" variant="outline" onClick={cancel}>
-                  <XIcon /> 取消
+                  <XIcon /> {tfNow("common.cancel", "取消")}
                 </Button>
               )}
               {selectedJob && TERMINAL_STATES.has(selectedJob.state) && (
@@ -615,7 +624,7 @@ export default function HostEnvPage() {
                     setSelectedJobTool(null);
                   }}
                 >
-                  关闭
+                  {tfNow("common.close", "关闭")}
                 </Button>
               )}
             </div>
@@ -640,7 +649,7 @@ export default function HostEnvPage() {
               ref={logRef}
               className="max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs leading-relaxed"
             >
-              {selectedJob.log || "等待输出…（排队中的任务会在轮到它时开始输出）"}
+              {selectedJob.log || tfNow("he.i055", "等待输出…（排队中的任务会在轮到它时开始输出）")}
             </pre>
           </CardContent>
         </Card>

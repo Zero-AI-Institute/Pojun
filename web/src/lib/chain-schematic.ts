@@ -11,6 +11,8 @@
 //   - 随请求下发收进一个组框，整组只有一条连线进入模型请求。
 //   - 模型请求是汇聚结果，用双线边框（由渲染层处理）。
 
+import { tfNow } from "./i18n/now.ts";
+
 import type { ChainModel } from "./chain-model";
 
 export const SCHEMATIC_G = {
@@ -113,7 +115,19 @@ export function layoutSchematic({ width, trunk, sources, sidecar, hasExcluded }:
   // 空 trunk 不可能是正常输入（schematicInputFromModel 总会带 model），但布局函数
   // 是导出函数：直接给空数组调用会读 trunk[0]/last 而抛错或产出 Infinity 高度。
   if (mode === "one" || trunk.length === 0) {
-    return { mode, w: W, h: 0, nodes: [], edges: [], caps: [], boxes: [], boundary: null, ticks: [], side: 0, trunkW: 0 };
+    return {
+      mode,
+      w: W,
+      h: 0,
+      nodes: [],
+      edges: [],
+      caps: [],
+      boxes: [],
+      boundary: null,
+      ticks: [],
+      side: 0,
+      trunkW: 0,
+    };
   }
   const side = mode === "three" ? Math.max(G.SIDE_MIN, Math.min(G.SIDE_MAX, Math.round(W * 0.2))) : G.SIDE_MIN;
   const fixed = mode === "three" ? 2 * side + 2 * G.GUT : side + G.GUT;
@@ -138,7 +152,9 @@ export function layoutSchematic({ width, trunk, sources, sidecar, hasExcluded }:
   const edges: SchematicEdge[] = [];
   const ticks: SchematicTick[] = [];
   const boxes: SchematicBox[] = [];
-  const caps: SchematicCap[] = [{ x: trunkX, y: yRow[0] - 20, text: "system 提示词 · 自上而下拼接" }];
+  const caps: SchematicCap[] = [
+    { x: trunkX, y: yRow[0] - 20, text: tfNow("chain.i130", "system 提示词 · 自上而下拼接") },
+  ];
   trunk.forEach((t, i) => {
     nodes.push({ id: t.id, col: "trunk", x: trunkX, y: yRow[i], w: trunkW, h: G.NODE_H });
     if (i > 0) ticks.push({ x: trunkX + 18, y1: yRow[i - 1] + G.NODE_H, y2: yRow[i] });
@@ -159,10 +175,19 @@ export function layoutSchematic({ width, trunk, sources, sidecar, hasExcluded }:
     const yy = slotY(k);
     nodes.push({ id: s.id, col: "left", x: leftX, y: yy, w: side, h: G.NODE_H });
     if (linked) {
-      edges.push({ from: s.id, to: s.feeds as string, members: [s.id], pts: [[leftX + side, mid(yy)], [trunkX, mid(yy)]] });
+      edges.push({
+        from: s.id,
+        to: s.feeds as string,
+        members: [s.id],
+        pts: [
+          [leftX + side, mid(yy)],
+          [trunkX, mid(yy)],
+        ],
+      });
     }
   });
-  if (used.size) caps.push({ x: leftX, y: slotY(Math.min(...used)) - 20, text: "来源" });
+  if (used.size)
+    caps.push({ x: leftX, y: slotY(Math.min(...used)) - 20, text: tfNow("shell.egress.sourcePrefix", "来源") });
   // 随请求下发：收进一个组框，整组只有一条连线进入模型请求。
   const m = sidecar.length;
   if (m) {
@@ -170,14 +195,16 @@ export function layoutSchematic({ width, trunk, sources, sidecar, hasExcluded }:
     const colX = right ? rightX : leftX;
     const r0 = right ? Math.max(0, n - m) : Math.max((used.size ? Math.max(...used) : -1) + 2, n - m, 0);
     const ys = sidecar.map((_, k) => slotY(r0 + k));
-    sidecar.forEach((id, k) => nodes.push({ id, col: right ? "right" : "left", x: colX, y: ys[k], w: side, h: G.NODE_H, box: "sidecar" }));
+    sidecar.forEach((id, k) =>
+      nodes.push({ id, col: right ? "right" : "left", x: colX, y: ys[k], w: side, h: G.NODE_H, box: "sidecar" }),
+    );
     const box: SchematicBox = {
       id: "sidecar",
       x: colX - G.BOX,
       y: ys[0] - G.CAP,
       w: side + 2 * G.BOX,
       h: ys[m - 1] + G.NODE_H + G.BOX - (ys[0] - G.CAP),
-      label: "随请求下发",
+      label: tfNow("chain.i191", "随请求下发"),
     };
     boxes.push(box);
     const facing = right ? box.x : box.x + box.w;
@@ -188,7 +215,18 @@ export function layoutSchematic({ width, trunk, sources, sidecar, hasExcluded }:
       from: "sidecar",
       to: trunk[n - 1].id,
       members: sidecar.slice(),
-      pts: yOut === sinkY ? [[facing, sinkY], [tx, sinkY]] : [[facing, yOut], [busX, yOut], [busX, sinkY], [tx, sinkY]],
+      pts:
+        yOut === sinkY
+          ? [
+              [facing, sinkY],
+              [tx, sinkY],
+            ]
+          : [
+              [facing, yOut],
+              [busX, yOut],
+              [busX, sinkY],
+              [tx, sinkY],
+            ],
     });
   }
   let bottom = Math.max(...nodes.map((b) => b.y + b.h), ...boxes.map((b) => b.y + b.h));
@@ -278,5 +316,13 @@ export function checkGeometry(g: SchematicLayout): GeometryCheck {
       if (x1 < nd.x + nd.w && x2 > nd.x && y1 < nd.y + nd.h && y2 > nd.y) through.push(nd.id);
     }),
   );
-  return { overlaps: ov, outOfBounds: out, crossings: cross, bends, edgesThroughNodes: through, boxOverlaps: boxOv, labelOverlaps: capOv };
+  return {
+    overlaps: ov,
+    outOfBounds: out,
+    crossings: cross,
+    bends,
+    edgesThroughNodes: through,
+    boxOverlaps: boxOv,
+    labelOverlaps: capOv,
+  };
 }

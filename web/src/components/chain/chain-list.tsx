@@ -4,7 +4,8 @@ import * as React from "react";
 
 import { ChevronRightIcon } from "lucide-react";
 
-import { GROUP_LABEL, type ChainItem } from "@/lib/chain-model";
+import { type ChainItem, GROUP_LABEL } from "@/lib/chain-model";
+import { tfNow } from "@/lib/i18n/now";
 import { cn } from "@/lib/utils";
 
 import { StatusWord } from "./chain-status";
@@ -25,11 +26,11 @@ function Row({ pc, item, level }: { pc: PromptChainController; item: ChainItem; 
   const maxChars = Math.max(1, pc.model?.maxChars ?? 1);
   const bar = item.chars != null && item.id !== "model" ? Math.max(5, Math.round((item.chars / maxChars) * 100)) : 0;
   const label = [
-    item.order ? `第 ${item.order} 位` : "",
+    item.order ? tfNow("chain.i102", "第 {order} 位", { order: item.order }) : "",
     item.title,
     item.note,
     item.stateWord,
-    item.chars != null ? `${item.chars} 字符` : "",
+    item.chars != null ? tfNow("chain.i059", "{chars} 字符", { chars: item.chars }) : "",
   ]
     .filter(Boolean)
     .join("，");
@@ -90,14 +91,7 @@ function Row({ pc, item, level }: { pc: PromptChainController; item: ChainItem; 
             {item.order ?? (item.id === "model" ? "=" : "")}
           </span>
         </span>
-        <span
-          className={cn(
-            "truncate text-sm",
-            level === 2 && "pl-3.5",
-            selected && "font-medium",
-          )}
-          title={item.title}
-        >
+        <span className={cn("truncate text-sm", level === 2 && "pl-3.5", selected && "font-medium")} title={item.title}>
           {item.title}
         </span>
         <span className="truncate text-muted-foreground text-xs group-hover:text-foreground group-data-[selected=true]:text-foreground">
@@ -133,7 +127,7 @@ function GroupHeader({ label, showChars }: { label: string; showChars?: boolean 
       className={cn("grid h-6 items-center gap-x-2 pr-3 pl-1.5 text-muted-foreground text-xs", ROW_GRID)}
     >
       <span className="col-span-4 pl-1.5">{label}</span>
-      {showChars && <span className="text-right">字符</span>}
+      {showChars && <span className="text-right">{tfNow("chain.i014", "字符")}</span>}
     </div>
   );
 }
@@ -156,9 +150,7 @@ export function ChainList({ pc }: { pc: PromptChainController }) {
         e.preventDefault();
         pc.setFocusId(nid);
         requestAnimationFrame(() => {
-          tree
-            .querySelector<HTMLElement>(`[role="treeitem"][data-id="${CSS.escape(nid)}"]`)
-            ?.focus();
+          tree.querySelector<HTMLElement>(`[role="treeitem"][data-id="${CSS.escape(nid)}"]`)?.focus();
         });
       };
       const kids = it.children?.length ? it.children : undefined;
@@ -203,17 +195,14 @@ export function ChainList({ pc }: { pc: PromptChainController }) {
     ) : null;
 
   return (
-    <div role="tree" aria-label="装配清单" className="pb-4" onKeyDown={onKeyDown}>
+    <div role="tree" aria-label={tfNow("chain.i103", "装配清单")} className="pb-4" onKeyDown={onKeyDown}>
       {section("source", GROUP_LABEL.source, byGroup("source"))}
       {section("system", GROUP_LABEL.system, sysA, true)}
       {sysB.length > 0 && (
-        <div role="group" aria-label="system 提示词 · 以下由代码固定">
-          <div
-            aria-hidden="true"
-            className="flex h-4 items-center gap-2 pr-3 pl-[54px] text-muted-foreground text-xs"
-          >
+        <div role="group" aria-label={tfNow("chain.i104", "system 提示词 · 以下由代码固定")}>
+          <div aria-hidden="true" className="flex h-4 items-center gap-2 pr-3 pl-[54px] text-muted-foreground text-xs">
             <span className="h-px flex-1 bg-border" />
-            <span className="whitespace-nowrap">以下由代码固定，配置改不了</span>
+            <span className="whitespace-nowrap">{tfNow("chain.i105", "以下由代码固定，配置改不了")}</span>
             <span className="h-px flex-1 bg-border" />
           </div>
           {sysB.map((it) => (

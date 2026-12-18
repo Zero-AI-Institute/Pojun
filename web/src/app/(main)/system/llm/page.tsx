@@ -2,27 +2,23 @@
 
 import * as React from "react";
 
-import {
-  Loader2Icon,
-  PlugZapIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  StarIcon,
-  Trash2Icon,
-  ZapIcon,
-} from "lucide-react";
+import { Loader2Icon, PlugZapIcon, PlusIcon, RotateCcwIcon, StarIcon, Trash2Icon, ZapIcon } from "lucide-react";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -38,20 +34,11 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n/i18n-provider";
+import { tfNow } from "@/lib/i18n/now";
 import type { LLMPoolMember, LLMPoolStatus, LLMProfile, LLMRetryOverride } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -69,11 +56,11 @@ const FORMAT_BADGE_CLS: Record<string, string> = {
 
 // 「视觉」徽标的 hover 说明：结论是怎么来的（实测 / 用户指定 / 预设 / 名字推断）。
 const VISION_SOURCE_LABELS: Record<string, string> = {
-  profile: "用户指定",
-  probe: "已探测（测试视觉）",
-  preset: "厂商预设",
-  name: "模型名推断",
-  default: "默认",
+  profile: tfNow("llm.i025", "用户指定"),
+  probe: tfNow("llm.i264", "已探测（测试视觉）"),
+  preset: tfNow("llm.i027", "厂商预设"),
+  name: tfNow("llm.i028", "模型名推断"),
+  default: tfNow("dashboard.defaultBadge", "默认"),
 };
 
 function cooldownText(secs: number) {
@@ -88,26 +75,29 @@ type Health = { label: string; cls: string; hint?: string };
 function healthOf(p: LLMProfile, m?: LLMPoolMember): Health {
   if (!p.api_key_hint) {
     return {
-      label: "未配置 Key",
+      label: tfNow("llm.i265", "未配置 Key"),
       cls: "border-muted-foreground/40 text-muted-foreground",
-      hint: "未填 API Key，无法调用",
+      hint: tfNow("llm.i266", "未填 API Key，无法调用"),
     };
   }
   if (m?.state === "tripped") {
     return {
-      label: m.cooldown_secs > 0 ? `已熔断 · ${cooldownText(m.cooldown_secs)}` : "已熔断",
+      label:
+        m.cooldown_secs > 0
+          ? tfNow("llm.i267", "已熔断 · {cooldownSecs}", { cooldownSecs: cooldownText(m.cooldown_secs) })
+          : tfNow("tasks.i208", "已熔断"),
       cls: "border-destructive/50 text-destructive",
       hint: m.last_error,
     };
   }
   if (m?.state === "degraded") {
     return {
-      label: `异常 · 失败 ${m.fails} 次`,
+      label: tfNow("llm.i268", "异常 · 失败 {fails} 次", { fails: m.fails }),
       cls: "border-amber-500/50 text-amber-600 dark:text-amber-400",
       hint: m.last_error,
     };
   }
-  return { label: "正常", cls: "border-emerald-500/50 text-emerald-600 dark:text-emerald-400" };
+  return { label: tfNow("vi.ok", "正常"), cls: "border-emerald-500/50 text-emerald-600 dark:text-emerald-400" };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -141,12 +131,14 @@ function PoolSheet({
       await api.setSettings(patch);
       await onReload();
       if (patch.llm_pool_enabled !== undefined) {
-        toast.success(patch.llm_pool_enabled ? "已开启 LLM 轮询" : "已关闭 LLM 轮询");
+        toast.success(
+          patch.llm_pool_enabled ? tfNow("llm.i269", "已开启 LLM 轮询") : tfNow("llm.i270", "已关闭 LLM 轮询"),
+        );
       } else {
-        toast.success("已更新兜底设置");
+        toast.success(tfNow("llm.i271", "已更新兜底设置"));
       }
     } catch (e) {
-      toast.error(`设置失败：${(e as Error).message}`);
+      toast.error(tfNow("llm.i272", "设置失败：{message}", { message: (e as Error).message }));
     } finally {
       setBusy(false);
     }
@@ -156,9 +148,9 @@ function PoolSheet({
     try {
       await api.resetLLMPool(id);
       await onReload();
-      toast.success(id ? "已恢复该配置" : "已恢复全部配置");
+      toast.success(id ? tfNow("llm.i273", "已恢复该配置") : tfNow("llm.i274", "已恢复全部配置"));
     } catch (e) {
-      toast.error(`恢复失败：${(e as Error).message}`);
+      toast.error(tfNow("llm.i275", "恢复失败：{message}", { message: (e as Error).message }));
     }
   }
 
@@ -173,25 +165,26 @@ function PoolSheet({
       <SheetContent side="right" className="flex flex-col gap-0 p-0 data-[side=right]:sm:max-w-lg">
         <SheetHeader className="px-4">
           <SheetTitle className="flex items-center gap-2">
-            <ZapIcon className="size-4" /> LLM 轮询 · 故障转移
+            <ZapIcon className="size-4" /> {tfNow("llm.i305", "LLM 轮询 · 故障转移")}
           </SheetTitle>
           <SheetDescription>
-            开启后，<b>未指定模型</b>的 Agent 在当前配置不可用（余额不足 / Key 失效 / 限流 /
-            服务异常）时自动切到下一个配置。
+            {tfNow("llm.i306", "开启后，")}<b>{tfNow("llm.i276", "未指定模型")}</b>{tfNow("llm.i307", "的 Agent 在当前配置不可用（余额不足 / Key 失效 / 限流 /服务异常）时自动切到下一个配置。")}
           </SheetDescription>
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6">
           <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
             <div className="grid gap-0.5">
-              <Label className="text-sm">启用轮询</Label>
-              <p className="text-muted-foreground text-xs">默认关闭。关闭时始终只用激活配置，失败即失败。</p>
+              <Label className="text-sm">{tfNow("llm.i277", "启用轮询")}</Label>
+              <p className="text-muted-foreground text-xs">
+                {tfNow("llm.i278", "默认关闭。关闭时始终只用激活配置，失败即失败。")}
+              </p>
             </div>
             <Switch
               checked={enabled}
               disabled={busy}
               onCheckedChange={(v) => void toggle({ llm_pool_enabled: v })}
-              aria-label="LLM 轮询开关"
+              aria-label={tfNow("llm.i279", "LLM 轮询开关")}
             />
           </div>
 
@@ -199,17 +192,16 @@ function PoolSheet({
             <>
               <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
                 <div className="grid gap-0.5">
-                  <Label className="text-sm">指定模型失败时也兜底</Label>
+                  <Label className="text-sm">{tfNow("llm.i280", "指定模型失败时也兜底")}</Label>
                   <p className="text-muted-foreground text-xs">
-                    默认关闭：Agent 或任务指定了某个配置就只用它，失败即失败（不会悄悄换成别的模型）。
-                    开启后，指定的配置失败时也会回落到下面的轮询链。
+                    {tfNow("llm.i308", "默认关闭：Agent 或任务指定了某个配置就只用它，失败即失败（不会悄悄换成别的模型）。开启后，指定的配置失败时也会回落到下面的轮询链。")}
                   </p>
                 </div>
                 <Switch
                   checked={pool?.bind_fallback ?? false}
                   disabled={busy}
                   onCheckedChange={(v) => void toggle({ llm_pool_bind_fallback: v })}
-                  aria-label="绑定配置失败兜底开关"
+                  aria-label={tfNow("llm.i281", "绑定配置失败兜底开关")}
                 />
               </div>
 
@@ -217,16 +209,16 @@ function PoolSheet({
 
               <div className="grid gap-2">
                 <div className="flex items-center justify-between">
-                  <Label className="text-sm">轮询顺序</Label>
+                  <Label className="text-sm">{tfNow("llm.i282", "轮询顺序")}</Label>
                   {tripped.length > 0 && (
                     <Button size="sm" variant="ghost" onClick={() => void recover()}>
-                      <RotateCcwIcon /> 全部恢复
+                      <RotateCcwIcon /> {tfNow("llm.i309", "全部恢复")}
                     </Button>
                   )}
                 </div>
                 {inChain.length < 2 && (
                   <p className="text-muted-foreground text-xs">
-                    当前只有 {inChain.length} 个可用配置，轮询不会生效——至少需要 2 个已填 API Key 且参与轮询的配置。
+                    {tfNow("llm.i310", "当前只有")} {inChain.length} {tfNow("llm.i311", "个可用配置，轮询不会生效——至少需要 2 个已填 API Key 且参与轮询的配置。")}
                   </p>
                 )}
                 {chain.map((m) => {
@@ -248,24 +240,24 @@ function PoolSheet({
                         <span className="font-medium">{m.name}</span>
                         {m.active && (
                           <Badge variant="outline" className="border-amber-400/50 text-amber-500">
-                            激活
+                            {tfNow("ag.i178", "激活")}
                           </Badge>
                         )}
-                        {excluded && <Badge variant="outline">不参与轮询</Badge>}
+                        {excluded && <Badge variant="outline">{tfNow("llm.i141", "不参与轮询")}</Badge>}
                         <div className="ml-auto flex items-center gap-2">
                           {m.state === "tripped" && m.cooldown_secs > 0 && (
-                            <span className="text-muted-foreground text-xs">冷却 {cooldownText(m.cooldown_secs)}</span>
+                            <span className="text-muted-foreground text-xs">{tfNow("llm.i312", "冷却")} {cooldownText(m.cooldown_secs)}</span>
                           )}
                           {m.state === "degraded" && (
-                            <span className="text-muted-foreground text-xs">连续失败 {m.fails} 次</span>
+                            <span className="text-muted-foreground text-xs">{tfNow("llm.i313", "连续失败")} {m.fails} {tfNow("llm.i314", "次")}</span>
                           )}
                           {m.state !== "ok" && (
                             <Button
                               size="icon"
                               variant="ghost"
                               className="size-7"
-                              aria-label="立即恢复"
-                              title="立即恢复：清除熔断，下次调用重试该配置"
+                              aria-label={tfNow("llm.i283", "立即恢复")}
+                              title={tfNow("llm.i284", "立即恢复：清除熔断，下次调用重试该配置")}
                               onClick={() => void recover(m.profile_id)}
                             >
                               <RotateCcwIcon className="size-3.5" />
@@ -275,7 +267,7 @@ function PoolSheet({
                       </div>
                       <div className="flex flex-wrap items-center gap-x-3 pl-7 text-muted-foreground text-xs">
                         <code className="truncate font-mono">{m.model}</code>
-                        {!m.active && <span>优先级 {m.priority}</span>}
+                        {!m.active && <span>{tfNow("icept.i084", "优先级")} {m.priority}</span>}
                       </div>
                       {m.last_error && (
                         <p className="truncate pl-7 font-mono text-muted-foreground text-xs" title={m.last_error}>
@@ -287,15 +279,13 @@ function PoolSheet({
                 })}
                 {chain.length === 0 && (
                   <div className="rounded-lg border border-dashed p-4 text-center text-muted-foreground text-sm">
-                    暂无配置
+                    {tfNow("llm.i315", "暂无配置")}
                   </div>
                 )}
               </div>
 
               <div className="rounded-lg border border-dashed p-3 text-muted-foreground text-xs leading-relaxed">
-                激活配置恒为第 1 顺位，其余按优先级从高到低（在各配置里设置）。某个配置失败后进入冷却 （60s → 5min →
-                30min），冷却期内被跳过，恢复后自动切回。上下文窗口装不下当前请求的配置会被跳过。 指定了模型的 Agent
-                与任务默认不参与轮询。
+                {tfNow("llm.i316", "激活配置恒为第 1 顺位，其余按优先级从高到低（在各配置里设置）。某个配置失败后进入冷却 （60s → 5min →30min），冷却期内被跳过，恢复后自动切回。上下文窗口装不下当前请求的配置会被跳过。 指定了模型的 Agent与任务默认不参与轮询。")}
               </div>
             </>
           )}
@@ -359,10 +349,10 @@ export default function LLMPage() {
   async function activate(id: string, name: string) {
     try {
       await api.activateLLMProfile(id);
-      toast.success(`已激活：${name}`);
+      toast.success(tfNow("llm.i285", "已激活：{name}", { name: name }));
       await load();
     } catch (e) {
-      toast.error(`激活失败：${(e as Error).message}`);
+      toast.error(tfNow("llm.i286", "激活失败：{message}", { message: (e as Error).message }));
     }
   }
 
@@ -376,17 +366,42 @@ export default function LLMPage() {
       const c = await api.llmCheck(p.format, p.base_url ?? "", "", p.proxy ?? "", Number(p.id), p.user_agent ?? "");
       if (c.ok) {
         const t = await api.testLLM(
-          p.format, p.model, p.base_url ?? "", "", p.proxy ?? "",
-          p.thinking_type ?? "", p.reasoning_effort ?? "", Number(p.id),
-          p.streaming ?? true, p.session_header_key ?? "", p.user_agent ?? "",
+          p.format,
+          p.model,
+          p.base_url ?? "",
+          "",
+          p.proxy ?? "",
+          p.thinking_type ?? "",
+          p.reasoning_effort ?? "",
+          Number(p.id),
+          p.streaming ?? true,
+          p.session_header_key ?? "",
+          p.user_agent ?? "",
         );
-        if (t.ok) toast.success(`「${p.name}」连通正常 · ${t.latency_ms ?? "?"}ms · ${t.model ?? p.model}`);
-        else toast.error(`「${p.name}」实测失败：${humanizeTestError(t.error ?? "")}`, { duration: 10000 });
+        if (t.ok)
+          toast.success(
+            tfNow("llm.i287", "「{name}」连通正常 · {latencyMs}ms · {model}", {
+              name: p.name,
+              latencyMs: t.latency_ms ?? "?",
+              model: t.model ?? p.model,
+            }),
+          );
+        else
+          toast.error(
+            tfNow("llm.i288", "「{name}」实测失败：{error}", { name: p.name, error: humanizeTestError(t.error ?? "") }),
+            { duration: 10000 },
+          );
       } else {
-        toast.error(`「${p.name}」连通检查：${c.error_human ?? c.error ?? "未知"}`, { duration: 10000 });
+        toast.error(
+          tfNow("llm.i289", "「{name}」连通检查：{error}", {
+            name: p.name,
+            error: c.error_human ?? c.error ?? tfNow("tasks.i150", "未知"),
+          }),
+          { duration: 10000 },
+        );
       }
     } catch (e) {
-      toast.error(`测试出错：${(e as Error).message}`);
+      toast.error(tfNow("llm.i045", "测试出错：{message}", { message: (e as Error).message }));
     } finally {
       setQuickTesting("");
     }
@@ -394,17 +409,17 @@ export default function LLMPage() {
 
   async function remove(p: LLMProfile) {
     if (p.is_default) {
-      toast.error("无法删除当前激活的配置");
+      toast.error(tfNow("llm.i290", "无法删除当前激活的配置"));
       return;
     }
     setDeleting(true);
     try {
       await api.deleteLLMProfile(p.id);
-      toast.success(`已删除：${p.name}`);
+      toast.success(tfNow("llm.i291", "已删除：{name}", { name: p.name }));
       await load();
       setPendingDelete(null);
     } catch (e) {
-      toast.error(`删除失败：${(e as Error).message}`);
+      toast.error(tfNow("chat.i029", "删除失败：{message}", { message: (e as Error).message }));
     } finally {
       setDeleting(false);
     }
@@ -417,9 +432,7 @@ export default function LLMPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-semibold text-xl tracking-tight">LLM</h1>
-          <p className="text-muted-foreground text-sm">
-            {t("llm.pageDesc")}
-          </p>
+          <p className="text-muted-foreground text-sm">{t("llm.pageDesc")}</p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => setPoolOpen(true)}>
@@ -480,15 +493,19 @@ export default function LLMPage() {
                             {p.format}
                           </Badge>
                           {p.prompt?.trim() && (
-                            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">独立提示词</Badge>
+                            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                              {tfNow("llm.i292", "独立提示词")}
+                            </Badge>
                           )}
                           {p.vision && (
                             <Badge
                               variant="outline"
                               className="border-sky-500/40 px-1.5 py-0 text-[10px] text-sky-600 dark:text-sky-400"
-                              title={`视觉：支持图片输入（${VISION_SOURCE_LABELS[p.vision_source ?? "default"] ?? p.vision_source}）`}
+                              title={tfNow("llm.i293", "视觉：支持图片输入（{visionSource}）", {
+                                visionSource: VISION_SOURCE_LABELS[p.vision_source ?? "default"] ?? p.vision_source,
+                              })}
                             >
-                              视觉
+                              {tfNow("llm.i317", "视觉")}
                             </Badge>
                           )}
                           <Badge variant="outline" className={cn("ml-auto", h.cls)} title={h.hint}>
@@ -504,14 +521,18 @@ export default function LLMPage() {
                       <span>
                         {p.rate_per_second}/s · {p.rate_per_minute}/min
                       </span>
-                      {p.proxy && <span className="truncate">代理 {p.proxy}</span>}
+                      {p.proxy && <span className="truncate">{tfNow("llm.i318", "代理")} {p.proxy}</span>}
                       {p.reasoning_effort && (
-                        <span>思考 {p.reasoning_effort === "off" ? "关" : p.reasoning_effort}</span>
+                        <span>{tfNow("llm.i319", "思考")} {p.reasoning_effort === "off" ? tfNow("llm.i294", "关") : p.reasoning_effort}</span>
                       )}
                       {/* 轮询相关的两个字段只在轮询开着时才有意义，关着时不占版面 */}
                       {poolOn &&
                         !p.is_default &&
-                        (p.pool_exclude ? <span>不参与轮询</span> : <span>优先级 {p.priority ?? 0}</span>)}
+                        (p.pool_exclude ? (
+                          <span>{tfNow("llm.i141", "不参与轮询")}</span>
+                        ) : (
+                          <span>{tfNow("icept.i084", "优先级")} {p.priority ?? 0}</span>
+                        ))}
                     </div>
 
                     <div className="mt-1 flex gap-2">
@@ -542,7 +563,7 @@ export default function LLMPage() {
                       <Button
                         size="icon"
                         variant="outline"
-                        aria-label="删除配置"
+                        aria-label={tfNow("llm.i295", "删除配置")}
                         onClick={(e) => {
                           e.stopPropagation();
                           setPendingDelete(p);
@@ -588,19 +609,27 @@ export default function LLMPage() {
       <PoolSheet open={poolOpen} onOpenChange={setPoolOpen} pool={pool} onReload={loadPool} />
 
       {/* ── 删除二次确认 ── */}
-      <AlertDialog open={!!pendingDelete} onOpenChange={(o) => { if (!o) setPendingDelete(null); }}>
+      <AlertDialog
+        open={!!pendingDelete}
+        onOpenChange={(o) => {
+          if (!o) setPendingDelete(null);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{tf("llm.deleteTitle", "删除 LLM 配置「{name}」？", { name: pendingDelete?.name })}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("llm.deleteBody")}
-            </AlertDialogDescription>
+            <AlertDialogTitle>
+              {tf("llm.deleteTitle", "删除 LLM 配置「{name}」？", { name: pendingDelete?.name })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t("llm.deleteBody")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{tfNow("common.cancel", "取消")}</AlertDialogCancel>
             <AlertDialogAction
               disabled={deleting}
-              onClick={(e) => { e.preventDefault(); if (pendingDelete) void remove(pendingDelete); }}
+              onClick={(e) => {
+                e.preventDefault();
+                if (pendingDelete) void remove(pendingDelete);
+              }}
             >
               {deleting ? tf("common.deleting", "删除中…") : t("common.delete")}
             </AlertDialogAction>

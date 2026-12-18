@@ -20,6 +20,7 @@ import { getInitials } from "@/lib/utils";
 
 import { ChangePasswordDialog } from "./change-password-dialog";
 import { RevokeSessionsDialog } from "./revoke-sessions-dialog";
+import { tfNow } from "@/lib/i18n/now";
 
 export function NavUser({
   user,
@@ -82,16 +83,16 @@ export function NavUser({
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => setPwOpen(true)}>
               <KeyRound />
-              修改密码
+              {tfNow("shell.changePassword", "修改密码")}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => setRevokeOpen(true)} className="text-destructive focus:text-destructive">
               <ShieldOff />
-              吊销全部会话
+              {tfNow("shell.revokeSessions", "吊销全部会话")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleLogout} className="text-destructive focus:text-destructive">
               <LogOut />
-              退出登录
+              {tfNow("shell.logout", "退出登录")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

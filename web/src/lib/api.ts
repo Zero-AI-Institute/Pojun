@@ -3,19 +3,18 @@
 // a few fields the backend serializes differently (e.g. created_at as a unix int)
 // are passed through and formatted at the call site.
 
-import type { ChatMention } from "@/lib/chat-mentions";
-import { MOCK } from "@/lib/mock/enabled";
 import { withBase } from "@/lib/base-path";
+import type { ChatMention } from "@/lib/chat-mentions";
+import { tfNow } from "./i18n/now.ts";
+import { MOCK } from "@/lib/mock/enabled";
 import type {
   ActiveFindingRetest,
-  RetestCandidate,
-  DataPreviewPayload,
-  RetestState,
   Activity,
+  AdminHardening,
   Agent,
   AgentDetail,
-  AgentLLMRoute,
   AgentEffortOverrides,
+  AgentLLMRoute,
   AgentPromptChain,
   AgentTrigger,
   ArchiveBatchItem,
@@ -23,25 +22,33 @@ import type {
   AssetInterceptRule,
   AssetInterceptRuleInput,
   Audit,
+  AuthCheckResult,
+  AutopilotEvent,
   BatchCategoryItem,
   BatchControlItem,
+  C2Config,
+  C2ConfigPatch,
+  C2NativeEvent,
+  C2NativeListener,
+  C2NativeSession,
+  C2NativeTask,
   ChatAttachment,
+  CleanupJob,
   CommandRecord,
   Company,
-  ScopeRow,
   CompanyScopeMutation,
   CompanyScopeRule,
+  ConnectBack,
   Conversation,
   ConvTokenSummary,
-  PlanReviewState,
-  WebShellRow,
-  WebShellStats,
   CoverageAssetRefs,
   CoverageGraphData,
   DailyTokenBucket,
+  DataPreviewPayload,
   DeleteTaskOptions,
   DeleteTaskResult,
   Edge,
+  EgressStatus,
   EvidenceBodyPreview,
   ExplorationNodePage,
   ExplorationNodeQuery,
@@ -50,19 +57,19 @@ import type {
   FindingDeepenResponse,
   FindingGroupsPage,
   FindingQuery,
+  FindingRegressionCheck,
+  FindingRegressionResponse,
   FindingRetest,
   FindingStats,
   FindingStatus,
   FindingsPage,
-  FindingRegressionCheck,
-  FindingRegressionResponse,
   FindingTraffic,
   FindingTrafficDetail,
   HostenvStatus,
+  HostFixState,
   HostInstallSources,
   InstallBatchResult,
   InstallJob,
-  ProxyCheckResult,
   IntentAsset,
   InterceptApprovalFilter,
   InterceptApprovalRow,
@@ -75,7 +82,14 @@ import type {
   KnowledgeEntryInput,
   KnowledgeFacets,
   KnowledgeRetrievalStats,
+  ListenerSession,
+  ListenerStartResp,
+  ListenerView,
+  LLMCheckResult,
+  LLMModelMeta,
   LLMPoolStatus,
+  LLMPreset,
+  LLMProbeResult,
   LLMProfile,
   LLMQuotasResponse,
   LLMQuotaView,
@@ -84,54 +98,69 @@ import type {
   LLMRetryOverride,
   LLMRetryPolicy,
   LLMTask,
+  LLMURLHint,
+  LocalProxyCandidate,
   MCPServer,
   MCPTool,
+  MFAStatus,
+  MihomoStatus,
   MissingSkill,
   ModelTokenStat,
   NotificationChannel,
   NotificationDelivery,
   NotificationFilter,
   NotificationMeta,
+  PayloadBuildResult,
+  PayloadBuildRow,
+  PayloadTemplate,
+  PlanReviewState,
+  ProgramProfile,
   PromptVar,
   PromptVersion,
+  ProxyCheckResult,
+  ProxyPoolState,
+  ProxyPoolSubscription,
   ResourceManual,
   ResourceStatus,
+  RetestCandidate,
+  RetestState,
+  ScopeRow,
   SessionTokenUsage,
   Settings,
-  LLMPreset,
-  LLMModelMeta,
-  LLMCheckResult,
-  LLMURLHint,
-  LLMProbeResult,
-  AuthCheckResult,
-  TaskCredential,
-  TaskCredentialCheck,
-  TaskCredentialInput,
-  TaskAuthConfigInput,
-  TaskArtifact,
-  TaskCostEstimate,
   Severity,
   SkillCall,
   SkillItem,
+  SSHProvider,
   SSProject,
   SSTask,
   Stats,
+  StatusBar,
   Task,
   TaskArchive,
   TaskArchivePage,
+  TaskArtifact,
   TaskAssetMutation,
   TaskAssetScopeMutation,
+  TaskAuthConfigInput,
   TaskCategory,
   TaskConstraint,
+  TaskCostEstimate,
+  TaskCredential,
+  TaskCredentialCheck,
+  TaskCredentialInput,
   TaskEgressResponse,
-  ProgramProfile,
   TaskGoal,
   TaskLLMResolutions,
-  TaskProgramProfileResponse,
   TaskNode,
-  TaskScopeRow,
+  TaskProgramProfileResponse,
   TaskQuarantineRow,
+  TaskScopeRow,
+  TaskScopeViolation,
   TaskTemplate,
+  TLSACMEConfig,
+  TLSCertInfo,
+  TLSSettings,
+  TLSStatusResp,
   TokenTotal,
   TokenUsage,
   Tool,
@@ -143,39 +172,13 @@ import type {
   TrafficResp,
   TrafficRetentionResult,
   TrafficRetentionStatus,
-  CleanupJob,
-  ProxyPoolState,
-  LocalProxyCandidate,
-  MihomoStatus,
-  ProxyPoolSubscription,
-  SSHProvider,
-  C2Config,
-  C2ConfigPatch,
-  ConnectBack,
-  ListenerSession,
-  ListenerStartResp,
-  ListenerView,
-  C2NativeEvent,
-  C2NativeListener,
-  C2NativeSession,
-  C2NativeTask,
-  PayloadBuildResult,
-  PayloadBuildRow,
-  PayloadTemplate,
-  HostFixState,
   UpdateCheck,
-  AdminHardening,
-  MFAStatus,
-  StatusBar,
-  EgressStatus,
   UpdateProxyTestResult,
-  TLSACMEConfig,
-  TLSCertInfo,
-  TLSSettings,
-  TLSStatusResp,
   UsageStats,
   VulnIntelConfigPatch,
   VulnIntelStatus,
+  WebShellRow,
+  WebShellStats,
   WorkspaceFile,
   WorkspaceListing,
 } from "@/lib/types";
@@ -208,7 +211,7 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
       document.cookie = "pojun_token=; path=/; max-age=0";
       window.location.href = withBase("/login");
     }
-    throw new Error("未授权");
+    throw new Error(tfNow("common.unauthorized", "未授权"));
   }
   if (!r.ok) {
     const fallback = `${init?.method ?? "GET"} ${path}: ${r.status}`;
@@ -248,25 +251,10 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
 // Token is appended as ?token= because SSE can't carry cookies cross-origin.
 // mockReport returns a canned Markdown report for the demo.
 function mockReport(_task?: string): string {
-  return `# POJUN 渗透测试报告 — Acme Corp
-
-## 概览
-- 范围：acme.com（含 www / admin / api / shop / vpn 子域）
-- 已确认发现：6 项（高危 3 · 中危 3 · 低危 2）
-- 引擎模式：exploring
-
-## 关键发现
-1. **[高] 后台默认口令** admin.acme.com admin/admin123 → 可完全接管后台。
-2. **[高] SQL 注入** www.acme.com/search?q= → 可读取 acme_prod 库。
-3. **[高] IDOR** api.acme.com/v1/orders?id= → 可越权读取他人订单（含手机号/地址）。
-4. **[中] 反射型 XSS**、**暴露 .git 源码**、**登录无速率限制**。
-
-## 建议
-- 后台强制改密 + 启用 MFA、封禁默认口令。
-- search 接口参数化查询、输出编码。
-- API 增加对象级授权校验（IDOR）、更换强 JWT 密钥。
-
-> （demo）本报告由 mock 数据生成，仅用于界面演示。`;
+  return tfNow(
+    "lib.i001",
+    "# POJUN 渗透测试报告 — Acme Corp\n\n## 概览\n- 范围：acme.com（含 www / admin / api / shop / vpn 子域）\n- 已确认发现：6 项（高危 3 · 中危 3 · 低危 2）\n- 引擎模式：exploring\n\n## 关键发现\n1. **[高] 后台默认口令** admin.acme.com admin/admin123 → 可完全接管后台。\n2. **[高] SQL 注入** www.acme.com/search?q= → 可读取 acme_prod 库。\n3. **[高] IDOR** api.acme.com/v1/orders?id= → 可越权读取他人订单（含手机号/地址）。\n4. **[中] 反射型 XSS**、**暴露 .git 源码**、**登录无速率限制**。\n\n## 建议\n- 后台强制改密 + 启用 MFA、封禁默认口令。\n- search 接口参数化查询、输出编码。\n- API 增加对象级授权校验（IDOR）、更换强 JWT 密钥。\n\n> （demo）本报告由 mock 数据生成，仅用于界面演示。",
+  );
 }
 
 export function sseUrl(path: string): string {
@@ -349,15 +337,16 @@ export const api = {
   // ---- auth ----
   authStatus: () => get<{ initialized: boolean }>("/auth/status"),
   login: (username: string, password: string) =>
-    post<
-      { token?: string; mfa_required?: boolean; methods?: string[]; expires_in?: number; must_change_password?: boolean }
-    >("/auth/login", { username, password }),
+    post<{
+      token?: string;
+      mfa_required?: boolean;
+      methods?: string[];
+      expires_in?: number;
+      must_change_password?: boolean;
+    }>("/auth/login", { username, password }),
   // 登录第二阶段（TOTP）：凭挑战 Cookie + 验证码/恢复码换正式 JWT。
   mfaVerify: (payload: { code?: string; recovery_code?: string }) =>
-    post<{ token: string; must_change_password?: boolean }>(
-      "/auth/mfa/verify",
-      payload,
-    ),
+    post<{ token: string; must_change_password?: boolean }>("/auth/mfa/verify", payload),
   // 首次初始化需携带服务端 data/setup-token 的内容（审计 B2：防公网抢占初始化）。
   initPassword: async (password: string, setupToken?: string) => {
     const headers: Record<string, string> = {};
@@ -370,7 +359,7 @@ export const api = {
     });
     if (!r.ok) {
       const message = await r.text().catch(() => "");
-      throw new Error(message || `初始化失败: ${r.status}`);
+      throw new Error(message || tfNow("lib.i002", "初始化失败: {status}", { status: r.status }));
     }
     return (await r.json()) as { token: string };
   },
@@ -435,10 +424,10 @@ export const api = {
   statusBar: () => get<StatusBar>("/system/statusbar"),
   egressStatus: () => get<EgressStatus>(`/egress/status`),
 
-
   // 规划纠偏（S2）：任务绑定会话（幂等复用同一条线程）+ 当前计划快照。
   getTaskPlanReview: (taskId: string) => get<PlanReviewState>(`/tasks/${encodeURIComponent(taskId)}/plan-review`),
-  startTaskPlanReview: (taskId: string) => post<PlanReviewState>(`/tasks/${encodeURIComponent(taskId)}/plan-review`, {}),
+  startTaskPlanReview: (taskId: string) =>
+    post<PlanReviewState>(`/tasks/${encodeURIComponent(taskId)}/plan-review`, {}),
 
   // ---- WebShell 台账（S2，管理员手工）----
   webshells: (p?: { q?: string; status?: "alive" | "dead" | "unchecked"; task_id?: number }) => {
@@ -469,21 +458,27 @@ export const api = {
   deleteWebshell: (id: number) => del<{ ok: boolean }>(`/webshells/${id}`),
   execWebshell: (id: number, command: string) =>
     post<{ status: number; body: string; note?: string }>(`/webshells/${id}/exec`, { command }),
-  updateWebshell: (id: number, payload: {
-    name?: string;
-    url?: string;
-    method?: string;
-    body_template?: string;
-    encoding?: "raw" | "base64";
-    kind?: string;
-    host?: string;
-    os?: string;
-    privilege?: string;
-    path?: string;
-    note?: string;
-  }) => put<{ ok: boolean }>(`/webshells/${id}`, payload),
+  updateWebshell: (
+    id: number,
+    payload: {
+      name?: string;
+      url?: string;
+      method?: string;
+      body_template?: string;
+      encoding?: "raw" | "base64";
+      kind?: string;
+      host?: string;
+      os?: string;
+      privilege?: string;
+      path?: string;
+      note?: string;
+    },
+  ) => put<{ ok: boolean }>(`/webshells/${id}`, payload),
   probeWebshell: (id: number) =>
-    post<{ id: number; alive: boolean; status: number; error?: string; checked_at?: string }>(`/webshells/${id}/probe`, {}),
+    post<{ id: number; alive: boolean; status: number; error?: string; checked_at?: string }>(
+      `/webshells/${id}/probe`,
+      {},
+    ),
   probeAllWebshells: () =>
     post<{ items: { id: number; alive: boolean; status?: number; error?: string }[] }>(`/webshells/probe-all`, {}),
   registerWebshellAsset: (id: number, asset_id: number) =>
@@ -538,7 +533,10 @@ export const api = {
       {},
     ),
   setTaskAutopilot: (id: string, enabled: boolean, resume: boolean) =>
-    post<{ ok: boolean; autopilot: boolean; resumed: boolean; status: string }>(`/tasks/${id}/autopilot`, { enabled, resume }),
+    post<{ ok: boolean; autopilot: boolean; resumed: boolean; status: string }>(`/tasks/${id}/autopilot`, {
+      enabled,
+      resume,
+    }),
   controlTasksBatch: (taskIds: string[], action: "pause" | "resume") =>
     post<{ items: BatchControlItem[] }>("/tasks/control/batch", { task_ids: taskIds, action }),
   taskArchives: (input?: { page?: number; size?: number; q?: string; state?: string }) => {
@@ -659,13 +657,16 @@ export const api = {
   // 删除本任务的一条测试范围。
   deleteTaskScope: (id: string, scopeId: number) => del<{ ok: boolean }>(`/tasks/${id}/scope/${scopeId}`),
   // S1：批准/拒绝 agent 申请的范围（仅 pending 行可流转）。
-  approveTaskScope: (id: string, scopeId: number) =>
-    post<TaskScopeRow>(`/tasks/${id}/scope/${scopeId}/approve`, {}),
-  rejectTaskScope: (id: string, scopeId: number) =>
-    post<TaskScopeRow>(`/tasks/${id}/scope/${scopeId}/reject`, {}),
+  approveTaskScope: (id: string, scopeId: number) => post<TaskScopeRow>(`/tasks/${id}/scope/${scopeId}/approve`, {}),
+  rejectTaskScope: (id: string, scopeId: number) => post<TaskScopeRow>(`/tasks/${id}/scope/${scopeId}/reject`, {}),
   /** S1b：越界资产隔离区 */
   taskQuarantine: (id: string) => get<{ quarantine: TaskQuarantineRow[] }>(`/tasks/${id}/quarantine`),
   dismissTaskQuarantine: (id: string, qid: number) => del<{ ok: boolean }>(`/tasks/${id}/quarantine/${qid}`),
+  /** S2 闸 4：范围越界记账（最近记录 + 近 24 小时计数）。 */
+  taskScopeViolations: (id: string) =>
+    get<{ violations: TaskScopeViolation[]; count_24h: number }>(`/tasks/${id}/scope-violations`),
+  /** 自主推进事件时间线（按时间倒序，最多 200 条）。 */
+  taskAutopilotEvents: (id: string) => get<AutopilotEvent[]>(`/tasks/${id}/autopilot/events`).then(arr),
   // 某资产在本任务里关联的意图 / 事实 / 发现（覆盖图节点抽屉用）。
   taskAssetRefs: (id: string, assetId: number) => get<CoverageAssetRefs>(`/tasks/${id}/asset-refs?asset_id=${assetId}`),
 
@@ -686,19 +687,19 @@ export const api = {
       headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: fd,
     });
-    if (!r.ok) throw new Error(`上传失败: ${r.status}`);
+    if (!r.ok) throw new Error(tfNow("lib.i003", "上传失败: {status}", { status: r.status }));
     return r.json() as Promise<{ uploaded: number }>;
   },
   workspaceDownload: async (path: string) => {
     let blob: Blob;
     if (MOCK) {
-      blob = new Blob([`（demo）${path} 的下载内容示例。`], { type: "text/plain" });
+      blob = new Blob([tfNow("lib.i004", "（demo）{path} 的下载内容示例。", { path: path })], { type: "text/plain" });
     } else {
       const token = getToken();
       const r = await fetch(withBase(`/api/workspace/download?path=${encodeURIComponent(path)}`), {
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       });
-      if (!r.ok) throw new Error(`下载失败: ${r.status}`);
+      if (!r.ok) throw new Error(tfNow("lib.i005", "下载失败: {status}", { status: r.status }));
       blob = await r.blob();
     }
     const objUrl = URL.createObjectURL(blob);
@@ -768,15 +769,15 @@ export const api = {
       reason,
       reset: true,
     }),
-  approveCompanyScope: (id: number, scopeId: number) =>
-    post<ScopeRow>(`/companies/${id}/scope/${scopeId}/approve`, {}),
-  rejectCompanyScope: (id: number, scopeId: number) =>
-    post<ScopeRow>(`/companies/${id}/scope/${scopeId}/reject`, {}),
+  approveCompanyScope: (id: number, scopeId: number) => post<ScopeRow>(`/companies/${id}/scope/${scopeId}/approve`, {}),
+  rejectCompanyScope: (id: number, scopeId: number) => post<ScopeRow>(`/companies/${id}/scope/${scopeId}/reject`, {}),
   deleteCompany: (id: number, deleteAssets = false) =>
     http<{ deleted: number; assets_deleted: number }>(`/companies/${id}`, {
       method: "DELETE",
       body: JSON.stringify({ delete_assets: deleteAssets }),
     }),
+  // 归属重算：按各企业资产范围规则重新认领全部资产（无规则命中的置为未归属）。
+  reattributeCompanies: () => post<{ ok: boolean }>("/companies/reattribute"),
 
   // ---- exploration (per task) ----
   frontier: (task?: string) => get<TaskNode[]>(`/exploration/frontier${tq(task)}`).then(arr),
@@ -835,8 +836,7 @@ export const api = {
     get<Finding>(
       `/exploration/findings/${id}${contextTaskId ? `?context_task=${encodeURIComponent(contextTaskId)}` : ""}`,
     ),
-  findingRegression: (id: string) =>
-    get<FindingRegressionResponse>(`/findings/${encodeURIComponent(id)}/regression`),
+  findingRegression: (id: string) => get<FindingRegressionResponse>(`/findings/${encodeURIComponent(id)}/regression`),
   checkFindingRegression: (id: string, allowWrite = false) =>
     post<FindingRegressionCheck>(`/findings/${encodeURIComponent(id)}/regression/check`, { allow_write: allowWrite }),
   findingTraffic: (id: string, contextTask?: string) =>
@@ -897,8 +897,8 @@ export const api = {
       { headers: token ? { Authorization: `Bearer ${token}` } : {} },
     );
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ error: "下载失败" }));
-      throw new Error(error.error ?? "下载失败");
+      const error = await response.json().catch(() => ({ error: tfNow("lib.i006", "下载失败") }));
+      throw new Error(error.error ?? tfNow("lib.i006", "下载失败"));
     }
     const blob = await response.blob();
     const url = URL.createObjectURL(blob);
@@ -1111,11 +1111,9 @@ export const api = {
   trafficDeleteAll: () => del<{ deleted: number; reclaimed: number }>(`/traffic/all`),
   // 未引用流量 TTL：GET 计算 dry-run；POST 显式 dry_run=false 才删除。
   trafficRetention: () => get<TrafficRetentionStatus>(`/traffic/retention`),
-  trafficRetentionRun: (dryRun = true) =>
-    post<TrafficRetentionResult>(`/traffic/retention`, { dry_run: dryRun }),
+  trafficRetentionRun: (dryRun = true) => post<TrafficRetentionResult>(`/traffic/retention`, { dry_run: dryRun }),
   // 删除后的异步清理队列：流量/LLM/文件在后台分批处理。
-  cleanupJobs: (activeOnly = false) =>
-    get<{ jobs: CleanupJob[] }>(`/cleanup/jobs${activeOnly ? "?active=1" : ""}`),
+  cleanupJobs: (activeOnly = false) => get<{ jobs: CleanupJob[] }>(`/cleanup/jobs${activeOnly ? "?active=1" : ""}`),
   retryCleanupJob: (id: number) => post<{ ok: boolean }>(`/cleanup/jobs/${id}/retry`, {}),
 
   // ---- app settings (runtime toggles) ----
@@ -1168,7 +1166,8 @@ export const api = {
     }),
   tlsSelfSigned: (sans: string[]) =>
     post<{ ok: boolean; cert: TLSCertInfo; needs_restart: boolean }>(`/tls/selfsigned`, { sans }),
-  tlsIssueACME: (cfg: TLSACMEConfig) => post<{ ok: boolean; running: boolean; needs_restart?: boolean }>(`/tls/acme`, cfg),
+  tlsIssueACME: (cfg: TLSACMEConfig) =>
+    post<{ ok: boolean; running: boolean; needs_restart?: boolean }>(`/tls/acme`, cfg),
   tlsCancelACME: () => post<{ ok: boolean }>(`/tls/acme/cancel`, {}),
   tlsRestart: () => post<{ ok: boolean; restarting: boolean }>(`/tls/restart`, {}),
   downloadTLSCA: async () => {
@@ -1176,7 +1175,7 @@ export const api = {
     const r = await fetch(withBase(`/api/tls/ca.pem`), {
       headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     });
-    if (!r.ok) throw new Error(`下载 CA 失败: ${r.status}`);
+    if (!r.ok) throw new Error(tfNow("lib.i007", "下载 CA 失败: {status}", { status: r.status }));
     triggerBlobDownload(await r.blob(), "pojun-ca.pem");
   },
   // Run a real "test" search with the given (or saved) config to verify it works.
@@ -1239,16 +1238,10 @@ export const api = {
       candidates: LocalProxyCandidate[];
       added: number;
     }>(`/proxypool/detect-local`, payload ?? {}),
-  proxyPoolMihomoStatus: () =>
-    get<{ ok: boolean; status: MihomoStatus; path: string }>(`/proxypool/mihomo`),
+  proxyPoolMihomoStatus: () => get<{ ok: boolean; status: MihomoStatus; path: string }>(`/proxypool/mihomo`),
   // 订阅源不可用时的回退：当前运行中的 mihomo 配置。
   proxyPoolMihomoConfig: () => get<ProxyPoolSubscription>(`/proxypool/mihomo/config`),
-  proxyPoolMihomoInstall: (payload?: {
-    proxy?: string;
-    url?: string;
-    sha256?: string;
-    path?: string;
-  }) =>
+  proxyPoolMihomoInstall: (payload?: { proxy?: string; url?: string; sha256?: string; path?: string }) =>
     post<{
       ok: boolean;
       install: {
@@ -1283,14 +1276,9 @@ export const api = {
       added: boolean;
       note?: string;
     }>(`/proxypool/mihomo/start`, payload),
-  proxyPoolMihomoStop: () =>
-    post<{ ok: boolean; removed: number }>(`/proxypool/mihomo/stop`, {}),
+  proxyPoolMihomoStop: () => post<{ ok: boolean; removed: number }>(`/proxypool/mihomo/stop`, {}),
   // 节点延迟测速：经 mihomo external-controller 的 /proxies/{name}/delay。
-  proxyPoolMihomoDelays: (payload: {
-    names?: string[];
-    target?: string;
-    timeout_seconds?: number;
-  }) =>
+  proxyPoolMihomoDelays: (payload: { names?: string[]; target?: string; timeout_seconds?: number }) =>
     post<{
       target: string;
       results: { name: string; delay_ms: number; error?: string }[];
@@ -1298,7 +1286,15 @@ export const api = {
   proxyPoolCheck: (payload: { urls?: string[]; target?: string; timeout_seconds?: number; break_on_fail?: boolean }) =>
     post<{
       target: string;
-      results: { index: number; url: string; ok: boolean; latency_ms: number; exit_ip?: string; error?: string; checked_at: string }[];
+      results: {
+        index: number;
+        url: string;
+        ok: boolean;
+        latency_ms: number;
+        exit_ip?: string;
+        error?: string;
+        checked_at: string;
+      }[];
     }>(`/proxypool/check`, payload),
   // ---- SSH 跳板（v0.7.1）----
   sshProviders: () => get<{ providers: SSHProvider[] }>(`/egress/ssh`),
@@ -1319,14 +1315,14 @@ export const api = {
   exportDiagnostics: async (opts?: { detail?: boolean }) => {
     let blob: Blob;
     if (MOCK) {
-      blob = new Blob(["（demo）诊断包内容"], { type: "application/zip" });
+      blob = new Blob([tfNow("lib.i008", "（demo）诊断包内容")], { type: "application/zip" });
     } else {
       const token = getToken();
       const qs = opts?.detail ? "?detail=1" : "";
       const r = await fetch(withBase(`/api/diagnostics/export${qs}`), {
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       });
-      if (!r.ok) throw new Error(`诊断包导出失败: ${r.status}`);
+      if (!r.ok) throw new Error(tfNow("lib.i009", "诊断包导出失败: {status}", { status: r.status }));
       blob = await r.blob();
     }
     triggerBlobDownload(blob, `pojun-diagnostics-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "")}.zip`);
@@ -1340,7 +1336,15 @@ export const api = {
     post<{
       proxy: string;
       effective: boolean;
-      results: { source: string; target: string; ok: boolean; status: number; latency_ms: number; error?: string; hint?: string }[];
+      results: {
+        source: string;
+        target: string;
+        ok: boolean;
+        status: number;
+        latency_ms: number;
+        error?: string;
+        hint?: string;
+      }[];
     }>(`/vulnintel/probe`, payload ?? {}),
   // 宿主工具体检:本机 PATH 里的渗透工具可用性(二进制部署形态的家底)
   toolsInventory: () =>
@@ -1366,8 +1370,7 @@ export const api = {
       proxy: proxy ?? "",
       use_current: useCurrent ?? false,
     }),
-  notifyChannels: () =>
-    get<{ channels: NotificationChannel[] }>(`/notify/channels`).then((r) => arr(r.channels)),
+  notifyChannels: () => get<{ channels: NotificationChannel[] }>(`/notify/channels`).then((r) => arr(r.channels)),
   notifyCreateChannel: (payload: {
     name: string;
     kind: string;
@@ -1460,7 +1463,8 @@ export const api = {
       headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: fd,
     });
-    if (!r.ok) throw new Error(`上传失败: ${r.status} ${await r.text()}`);
+    if (!r.ok)
+      throw new Error(tfNow("lib.i010", "上传失败: {status} {text}", { status: r.status, text: await r.text() }));
     return r.json() as Promise<{ attachments: ChatAttachment[] }>;
   },
   stopChat: (taskId: string) => post<{ status: string }>(`/tasks/${taskId}/chat/stop`, {}),
@@ -1563,10 +1567,9 @@ export const api = {
   // 「测试视觉」：发一张 64×64 纯红 PNG 问颜色，确认模型/网关真的能读图。
   // 只读配置（除缓存探测结论外不改设置）；成功/失败都会写回探测缓存。
   llmVisionProbe: (profile_id: number) =>
-    post<{ ok: boolean; reply?: string; latency_ms?: number; error?: string; hint?: string }>(
-      "/llm/vision-probe",
-      { profile_id },
-    ),
+    post<{ ok: boolean; reply?: string; latency_ms?: number; error?: string; hint?: string }>("/llm/vision-probe", {
+      profile_id,
+    }),
   // 轮询链的实际顺序 + 各配置的熔断状态。
   llmPool: () => get<LLMPoolStatus>("/llm/pool"),
   // 额度卡片（v0.11 移植）：一次取全部配置的模板识别、缓存结果与本地 5h/7d 用量。
@@ -1591,7 +1594,14 @@ export const api = {
   // 全局重试策略（五层各自的次数+间隔）。全 0 = 全部走内置默认。
   llmRetryPolicy: () => get<LLMRetryPolicy>("/llm/retry-policy"),
   saveLLMRetryPolicy: (p: LLMRetryPolicy) => post<LLMRetryPolicy>("/llm/retry-policy", p),
-  fetchLLMModels: (provider: string, base_url: string, api_key: string, proxy = "", profile_id?: number, user_agent = "") =>
+  fetchLLMModels: (
+    provider: string,
+    base_url: string,
+    api_key: string,
+    proxy = "",
+    profile_id?: number,
+    user_agent = "",
+  ) =>
     post<{ ok: boolean; error?: string; models?: string[] }>("/llm/models", {
       provider,
       base_url,
@@ -1602,9 +1612,12 @@ export const api = {
     }),
 
   // 厂商知识层（v0.4.91）：预设清单 / 模型元数据推断 / 连通分诊 / 地址归一与探测
-    testFofa: (body: { base_url?: string; email?: string; key?: string; keys?: string }) =>
-    post<{ ok: boolean; error?: string; count?: number; endpoint?: string; http_status?: number }>("/mcp/fofa/test", body),
-llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
+  testFofa: (body: { base_url?: string; email?: string; key?: string; keys?: string }) =>
+    post<{ ok: boolean; error?: string; count?: number; endpoint?: string; http_status?: number }>(
+      "/mcp/fofa/test",
+      body,
+    ),
+  llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
   llmModelMeta: (model: string, format = "") =>
     get<LLMModelMeta>(
       `/llm/model-meta?model=${encodeURIComponent(model)}${format ? `&format=${encodeURIComponent(format)}` : ""}`,
@@ -1742,8 +1755,7 @@ llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
       `/agents/${key}/prompt/chain${profileId ? `?profile_id=${encodeURIComponent(profileId)}` : ""}`,
     ),
   // (Agent, LLM 配置) 的 effort 覆盖：GET 同时返回每个配置的解析结果，避免 N+1。
-  agentEffortOverrides: (key: string) =>
-    get<AgentEffortOverrides>(`/agents/${key}/llm-effort-overrides`),
+  agentEffortOverrides: (key: string) => get<AgentEffortOverrides>(`/agents/${key}/llm-effort-overrides`),
   setAgentEffortOverride: (key: string, profileId: number, effort: string) =>
     http<void>(`/agents/${key}/llm-effort-overrides/${profileId}`, {
       method: "PUT",
@@ -1754,9 +1766,10 @@ llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
   // (Agent × LLM 配置) 的独立提示词覆盖：无行 = 继承配置默认；prompt="" = 本 Agent
   // 不注入；非空 = 覆盖默认。覆盖不受配置的 prompt_apply_inherited 限制。
   agentPromptOverrides: (key: string) =>
-    get<{ agent_key: string; overrides: { profile_id: number; prompt: string; prompt_mode: string; updated_at?: string }[] }>(
-      `/agents/${key}/llm-prompt-overrides`,
-    ),
+    get<{
+      agent_key: string;
+      overrides: { profile_id: number; prompt: string; prompt_mode: string; updated_at?: string }[];
+    }>(`/agents/${key}/llm-prompt-overrides`),
   setAgentPromptOverride: (key: string, profileId: number, prompt: string, mode: string) =>
     http<void>(`/agents/${key}/llm-prompt-overrides/${profileId}`, {
       method: "PUT",
@@ -1854,7 +1867,7 @@ llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(body?.error || `上传失败(${r.status})`);
+    if (!r.ok) throw new Error(body?.error || tfNow("lib.i011", "上传失败({status})", { status: r.status }));
     return body;
   },
   deleteSkill: (name: string) => del<{ deleted: string }>(`/skills/${name}`),
@@ -2017,8 +2030,7 @@ llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
   // 监听器：list 自带各监听器的会话快照；start 返回解析后的回连地址 connect_back
   // ——payload 里的 LHOST/LPORT 以它为准（direct/ssh 中继/manual 由平台判定）。
   listeners: () => get<{ listeners: ListenerView[] }>(`/listeners`),
-  startListener: (name: string, port: number) =>
-    post<ListenerStartResp>(`/listeners`, { name, port }),
+  startListener: (name: string, port: number) => post<ListenerStartResp>(`/listeners`, { name, port }),
   stopListener: (name: string) =>
     post<{ stopped: string; sessions: ListenerSession[] }>(`/listeners/${encodeURIComponent(name)}/stop`),
   listenerSessions: (name: string) =>
@@ -2027,7 +2039,9 @@ llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
   // ---- 原生 C2（脚本植入体）----
   // 植入体注册是 pending，必须经 sessions approve 放行；拒绝是终态。
   c2NativeListeners: (task_id?: number) =>
-    get<{ listeners: C2NativeListener[] }>(`/c2n/listeners${task_id ? `?task_id=${task_id}` : ""}`).then((r) => ({ listeners: arr(r.listeners) })),
+    get<{ listeners: C2NativeListener[] }>(`/c2n/listeners${task_id ? `?task_id=${task_id}` : ""}`).then((r) => ({
+      listeners: arr(r.listeners),
+    })),
   c2NativeCreateListener: (payload: {
     task_id: number;
     name?: string;
@@ -2040,34 +2054,55 @@ llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
   c2NativeStop: (id: number) => post<{ ok: boolean }>(`/c2n/listeners/${id}/stop`, {}),
   c2NativeDelete: (id: number) => del<{ ok: boolean }>(`/c2n/listeners/${id}`),
   c2NativePayload: (id: number, payload: { os: string; format?: string; ttl_minutes?: number }) =>
-    post<{ payload_id: number; script: string; expires_at: string; note?: string }>(`/c2n/listeners/${id}/payload`, payload),
+    post<{ payload_id: number; script: string; expires_at: string; note?: string }>(
+      `/c2n/listeners/${id}/payload`,
+      payload,
+    ),
   c2NativeSessions: (p?: { task_id?: number; listener_id?: number }) => {
     const s = new URLSearchParams();
     if (p?.task_id) s.set("task_id", String(p.task_id));
     if (p?.listener_id) s.set("listener_id", String(p.listener_id));
     const q = s.toString();
-    return get<{ sessions: C2NativeSession[] }>(`/c2n/sessions${q ? `?${q}` : ""}`).then((r) => ({ sessions: arr(r.sessions) }));
+    return get<{ sessions: C2NativeSession[] }>(`/c2n/sessions${q ? `?${q}` : ""}`).then((r) => ({
+      sessions: arr(r.sessions),
+    }));
   },
   c2NativeApproveSession: (id: number, approve: boolean) =>
     post<{ ok: boolean; status: string }>(`/c2n/sessions/${id}/approve`, { approve }),
   c2NativeTasks: (sessionId: number) =>
     get<{ tasks: C2NativeTask[] }>(`/c2n/sessions/${sessionId}/tasks`).then((r) => ({ tasks: arr(r.tasks) })),
   c2NativeRun: (sessionId: number, command: string, require_approval = false) =>
-    post<{ task_id: number; approval_status: string }>(`/c2n/sessions/${sessionId}/tasks`, { command, require_approval }),
+    post<{ task_id: number; approval_status: string }>(`/c2n/sessions/${sessionId}/tasks`, {
+      command,
+      require_approval,
+    }),
   c2NativeApprove: (taskId: number, approve: boolean) =>
     post<{ ok: boolean; approval_status?: string; status?: string }>(`/c2n/tasks/${taskId}/approve`, { approve }),
   c2NativeCancel: (taskId: number) => post<{ ok: boolean }>(`/c2n/tasks/${taskId}/cancel`, {}),
   c2NativeEvents: (listener_id?: number) =>
-    get<{ events: C2NativeEvent[] }>(`/c2n/events${listener_id ? `?listener_id=${listener_id}` : ""}`).then((r) => ({ events: arr(r.events) })),
+    get<{ events: C2NativeEvent[] }>(`/c2n/events${listener_id ? `?listener_id=${listener_id}` : ""}`).then((r) => ({
+      events: arr(r.events),
+    })),
 
   // ---- Payload Lab ----
-  payloadTemplates: () => get<{ templates: PayloadTemplate[] }>("/payload-lab/templates").then((r) => ({ templates: arr(r.templates) })),
-  payloadBuild: (payload: { task_id?: number; template: string; params: Record<string, string>; encoders?: string[] }) =>
-    post<{ build: PayloadBuildRow; result: PayloadBuildResult }>("/payload-lab/build", payload),
+  payloadTemplates: () =>
+    get<{ templates: PayloadTemplate[] }>("/payload-lab/templates").then((r) => ({ templates: arr(r.templates) })),
+  payloadBuild: (payload: {
+    task_id?: number;
+    template: string;
+    params: Record<string, string>;
+    encoders?: string[];
+  }) => post<{ build: PayloadBuildRow; result: PayloadBuildResult }>("/payload-lab/build", payload),
   payloadBuilds: (task_id?: number) =>
-    get<{ builds: PayloadBuildRow[] }>(`/payload-lab/builds${task_id ? `?task_id=${task_id}` : ""}`).then((r) => ({ builds: arr(r.builds) })),
+    get<{ builds: PayloadBuildRow[] }>(`/payload-lab/builds${task_id ? `?task_id=${task_id}` : ""}`).then((r) => ({
+      builds: arr(r.builds),
+    })),
   payloadDownloadUrl: (id: number) => `/api/payload-lab/builds/${id}/download`,
-  payloadScan: (source: string) => post<{ findings: { level: string; rule: string; message: string; line?: number }[]; clean: boolean }>("/payload-lab/scan", { source }),
+  payloadScan: (source: string) =>
+    post<{ findings: { level: string; rule: string; message: string; line?: number }[]; clean: boolean }>(
+      "/payload-lab/scan",
+      { source },
+    ),
 
   // ---- 知识库（KB v2）----
   // 列表支持 q/status/layer/origin/tag/product/vuln_class/min_quality 过滤；
@@ -2095,21 +2130,16 @@ llmPresets: () => get<{ presets: LLMPreset[] }>("/llm/presets"),
     if (params?.min_quality !== undefined) sp.set("min_quality", String(params.min_quality));
     sp.set("page", String(params?.page ?? 1));
     sp.set("page_size", String(params?.page_size ?? 20));
-    return get<{ entries: KnowledgeEntry[]; total: number; page: number; page_size: number }>(
-      `/knowledge?${sp}`,
-    );
+    return get<{ entries: KnowledgeEntry[]; total: number; page: number; page_size: number }>(`/knowledge?${sp}`);
   },
-  knowledgeStats: () =>
-    get<{ counts: Record<string, number> }>(`/knowledge/stats`).then((r) => r.counts),
+  knowledgeStats: () => get<{ counts: Record<string, number> }>(`/knowledge/stats`).then((r) => r.counts),
   knowledgeFacets: (status?: string) =>
-    get<{ facets: KnowledgeFacets }>(
-      `/knowledge/facets${status ? `?status=${encodeURIComponent(status)}` : ""}`,
-    ).then((r) => r.facets),
+    get<{ facets: KnowledgeFacets }>(`/knowledge/facets${status ? `?status=${encodeURIComponent(status)}` : ""}`).then(
+      (r) => r.facets,
+    ),
   // days 由后端以文本参数绑定到 interval，不会触发 pgx int→text 500。
-  knowledgeRetrievalStats: (days = 7) =>
-    get<KnowledgeRetrievalStats>(`/knowledge/retrieval-stats?days=${days}`),
+  knowledgeRetrievalStats: (days = 7) => get<KnowledgeRetrievalStats>(`/knowledge/retrieval-stats?days=${days}`),
   createKnowledge: (input: KnowledgeEntryInput) => post<KnowledgeEntry>(`/knowledge`, input),
-  updateKnowledge: (id: number, input: KnowledgeEntryInput) =>
-    patch<KnowledgeEntry>(`/knowledge/${id}`, input),
+  updateKnowledge: (id: number, input: KnowledgeEntryInput) => patch<KnowledgeEntry>(`/knowledge/${id}`, input),
   deleteKnowledge: (id: number) => del<{ deleted?: boolean }>(`/knowledge/${id}`),
 };

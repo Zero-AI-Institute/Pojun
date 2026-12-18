@@ -4,11 +4,12 @@ import * as React from "react";
 
 import { toast } from "sonner";
 
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { api } from "@/lib/api";
 import { buildChainModel, type ChainItem, type ChainModel } from "@/lib/chain-model";
 import { setAppDirty } from "@/lib/dirty-state";
+import { tfNow } from "@/lib/i18n/now";
 import type { AgentPromptChain as AgentPromptChainData } from "@/lib/types";
-import { useConfirm } from "@/components/ui/confirm-dialog";
 
 // Go 的 nil slice 序列化成 null；mock 模式未知路由返回 {}。取数后统一补形，
 // 下游的 .map/.length/filter 才不用各自判空。
@@ -28,7 +29,7 @@ function normalizeChain(data: AgentPromptChainData): AgentPromptChainData {
     model: "",
     format: "",
     source: "none",
-    source_label: "未解析",
+    source_label: tfNow("ag.i147", "未解析"),
     prompt_scope: "none" as const,
     prompt_mode: "",
     prompt_chars: 0,
@@ -160,7 +161,7 @@ export function usePromptChain({
       if (reqRef.current !== seq) return;
       if (keepData) {
         setStale(true);
-        toast.error(`刷新装配链失败：${(e as Error).message}`);
+        toast.error(tfNow("chain.i109", "刷新装配链失败：{message}", { message: (e as Error).message }));
       } else {
         setChain(null);
         setError((e as Error).message);
@@ -192,10 +193,7 @@ export function usePromptChain({
     [model],
   );
 
-  const topId = React.useCallback(
-    (id: string): string => parentOf(id)?.id ?? id,
-    [parentOf],
-  );
+  const topId = React.useCallback((id: string): string => parentOf(id)?.id ?? id, [parentOf]);
 
   const related = React.useCallback(
     (id: string): ChainItem[] => {
@@ -218,10 +216,10 @@ export function usePromptChain({
     // 应用内 AlertDialog，而不是 window.confirm：原生弹窗与产品样式脱节，且会被
     // 浏览器压制（Chrome「阻止此页面创建更多对话框」）——那正是"点了没反应"的来源。
     const go = await confirm({
-      title: "放弃未保存的修改？",
-      description: "独立提示词有未保存的修改，离开会丢失。",
-      confirmText: "放弃修改",
-      cancelText: "继续编辑",
+      title: tfNow("chain.i110", "放弃未保存的修改？"),
+      description: tfNow("chain.i111", "独立提示词有未保存的修改，离开会丢失。"),
+      confirmText: tfNow("chain.i112", "放弃修改"),
+      cancelText: tfNow("llm.i158", "继续编辑"),
       destructive: true,
     });
     if (go) {
@@ -290,14 +288,14 @@ export function usePromptChain({
 
   const copyText = React.useCallback(async (text: string, what: string) => {
     if (!text) {
-      toast.error("没有可复制的内容");
+      toast.error(tfNow("chain.i113", "没有可复制的内容"));
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
-      toast.success(`已复制${what}`);
+      toast.success(tfNow("chain.i114", "已复制{what}", { what: what }));
     } catch {
-      toast.error("复制失败：浏览器拒绝了剪贴板访问");
+      toast.error(tfNow("chain.i115", "复制失败：浏览器拒绝了剪贴板访问"));
     }
   }, []);
 
@@ -307,7 +305,7 @@ export function usePromptChain({
       .filter((s) => s.present && s.available && s.text)
       .map((s) => s.text)
       .join("");
-    await copyText(text, "静态装配提示词（不含运行时段）");
+    await copyText(text, tfNow("chain.i116", "静态装配提示词（不含运行时段）"));
   }, [chain, copyText]);
 
   const setDirty = React.useCallback((v: boolean) => {

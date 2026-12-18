@@ -1,3 +1,4 @@
+import { tfNow } from "@/lib/i18n/now";
 import type { NavGroup, NavMainItem } from "@/navigation/sidebar/sidebar-items";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 
@@ -51,7 +52,7 @@ export const CONSOLE_DOMAINS: ConsoleDomain[] = sidebarItems
     const items = flatten(group);
     return {
       id: String(group.id),
-      label: group.label ?? "控制台",
+      label: group.label ?? tfNow("shell.i067", "控制台"),
       icon: group.icon,
       items,
       home: items[0]?.url ?? "/dashboard",
