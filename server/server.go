@@ -1117,6 +1117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/{id}/control", s.control)
 	mux.HandleFunc("POST /api/tasks/{id}/finish", s.finishTaskManual)             // 人工结束任务收口（autopilot 无限循环修复，批四 P1）
 	mux.HandleFunc("POST /api/tasks/{id}/restart", s.restartTask)                 // 超时任务重启（issue #110：timeout → running 续跑）
+	mux.HandleFunc("POST /api/tasks/{id}/reopen", s.reopenTask)                   // 终态恢复续跑（批七 A11）：进度/漏洞/资产全保留，预算重置
 	mux.HandleFunc("POST /api/tasks/{id}/autopilot", s.taskAutopilot)             // 一键自主推进（开关 + 可选恢复）
 	mux.HandleFunc("GET /api/tasks/{id}/autopilot/events", s.taskAutopilotEvents) // 自主推进事件时间线（v0.4.68 补页面）
 	mux.HandleFunc("PUT /api/tasks/{id}/llm", s.updateTaskLLMProfiles)
@@ -4331,11 +4332,12 @@ func (s *Server) settingsPayload() map[string]any {
 		"task_concurrency_enabled": concOn,    // 任务并发上限开关(默认关)
 		"task_concurrency_limit":   concLimit, // 同时运行任务上限(开启后默认5)
 		// 任务自动收尾（v0.5.0）：连续无新增 / 覆盖率达标 / 最大规划轮数。
-		"auto_finish_enabled":      af.Enabled,
-		"auto_finish_idle_rounds":  af.IdleRounds,
-		"auto_finish_min_rounds":   af.MinRounds,
-		"auto_finish_coverage_pct": af.CoveragePct,
-		"auto_finish_max_rounds":   af.MaxRounds,
+		"auto_finish_enabled":            af.Enabled,
+		"auto_finish_idle_rounds":        af.IdleRounds,
+		"auto_finish_min_rounds":         af.MinRounds,
+		"auto_finish_coverage_pct":       af.CoveragePct,
+		"auto_finish_max_rounds":         af.MaxRounds,
+		"auto_finish_extend_on_progress": af.ExtendOnProgress, // v0.12.71 取长：max 到点后仍有产出则延长（默认开）
 		// 派发节流（v0.4.68）：本轮新增上限阈值；串行前置闸门默认关。
 		"intent_queue_limit":   intentQueueLimitFromPG(s.m.pg),
 		"intent_requires_gate": intentRequiresGateFromPG(s.m.pg),
@@ -4470,6 +4472,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		AutoFinishMinRounds  *int  `json:"auto_finish_min_rounds"`
 		AutoFinishCoverage   *int  `json:"auto_finish_coverage_pct"`
 		AutoFinishMaxRounds  *int  `json:"auto_finish_max_rounds"`
+		// v0.12.71 取长（批七 A14）：轮数到点后近窗口仍有新产出则延长上限（硬上限=配置×3）。
+		AutoFinishExtendOnProgress *bool `json:"auto_finish_extend_on_progress"`
 		// 意图级软预算（v0.4.28）：单意图 token 上限，500k–20M。
 		IntentBudgetEnabled *bool   `json:"intent_budget_enabled"`
 		IntentBudgetTokens  *int    `json:"intent_budget_tokens"`
@@ -4685,6 +4689,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.m.pg.SetSetting(settingAutoFinishMaxRounds, strconv.Itoa(*req.AutoFinishMaxRounds)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	if req.AutoFinishExtendOnProgress != nil {
+		if err := s.m.pg.SetBool(settingAutoFinishExtendOnProgress, *req.AutoFinishExtendOnProgress); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
