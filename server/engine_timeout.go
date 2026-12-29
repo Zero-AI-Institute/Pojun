@@ -417,8 +417,13 @@ func (e *Engine) settleTaskWithReason(ctx context.Context, t *Task, reason, deta
 		}
 		e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
 			Summary: fmt.Sprintf("任务收尾完成：%s；终态 %s", label, status)})
+		// 落终态即清 settling（内部版 v0.12.93 取长，工程审查 P1-2）：不清会
+		// 一直残留到任务被删除——终态任务点「恢复续跑（reopen）」会永远 409
+		// 「任务正在收尾」，admitTask 的终态复活路径也进不去。
+		e.settling.Delete(t.ID)
 	default:
 		log.Printf("[settle] task %s 收尾时已是终态,保留原状态", t.ID)
+		e.settling.Delete(t.ID)
 	}
 }
 

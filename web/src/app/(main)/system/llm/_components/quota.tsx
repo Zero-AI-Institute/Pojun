@@ -131,7 +131,8 @@ export function LLMQuotaCardLine({
           return (
             <QuotaMeter
               key={w.key}
-              label={w.label}
+              // 工程审查 N-FE：额度窗口名此前直出 provider 文案，未走本地化。
+              label={tfNow("llm.quotaWindow", "{label} 额度窗口", { label: w.label })}
               remaining={remain}
               detail={detail || undefined}
               suffix={remain <= 0 ? tfNow("llm.i164", "已用完") : undefined}

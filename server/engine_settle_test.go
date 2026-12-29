@@ -133,4 +133,10 @@ func TestMaybePendingSettleSettlesGoalMetWhenAllGoalsMet(t *testing.T) {
 	if got := task.lifecycleSnapshot().Status; got != "done" {
 		t.Fatalf("终态=%q，期望 done", got)
 	}
+
+	// 工程审查 P1-2（内部版 v0.12.93 取长）：落终态必须清 settling——否则
+	// manual finish 后点「恢复续跑（reopen）」会永远 409「任务正在收尾」。
+	if e.isSettling(task.ID) {
+		t.Fatal("终态落库后 settling 仍残留，reopen 会永久 409")
+	}
 }

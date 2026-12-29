@@ -8,7 +8,7 @@ import (
 // ProtectedTrafficIDs must be queryable on a migrated schema; the retention
 // worker calls it before every delete and fails closed on any error.
 func TestProtectedTrafficIDsQuery(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}

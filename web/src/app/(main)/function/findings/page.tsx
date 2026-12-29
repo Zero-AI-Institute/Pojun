@@ -866,11 +866,13 @@ export default function FindingsPage() {
         description={t("findings.description")}
         tabs={
           <Tabs value={view} onValueChange={(v) => setView(v as FindingView)}>
-            <TabsList variant="line">
-              <TabsTrigger value="flat">{t("findings.tab.flat")}</TabsTrigger>
-              <TabsTrigger value="grouped">{t("findings.tab.grouped")}</TabsTrigger>
-              <TabsTrigger value="asset">{t("findings.tab.asset")}</TabsTrigger>
-            </TabsList>
+            <div className="max-w-full overflow-x-auto [scrollbar-width:none]">
+              <TabsList variant="line">
+                <TabsTrigger value="flat">{t("findings.tab.flat")}</TabsTrigger>
+                <TabsTrigger value="grouped">{t("findings.tab.grouped")}</TabsTrigger>
+                <TabsTrigger value="asset">{t("findings.tab.asset")}</TabsTrigger>
+              </TabsList>
+            </div>
           </Tabs>
         }
       />

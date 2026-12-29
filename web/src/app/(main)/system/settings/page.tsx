@@ -59,6 +59,8 @@ export default function SystemSettingsPage() {
   // scope_auto_approve（Agent 自主审批）：off/covered/all，默认 all（与内部版一致）。
   const [scopeAutoApprove, setScopeAutoApprove] = React.useState("all");
   const [trafficCapture, setTrafficCapture] = React.useState(false);
+  const [aimdOn, setAimdOn] = React.useState(true);
+  const [stallMins, setStallMins] = React.useState(120);
   const [trafficMode, setTrafficMode] = React.useState<"off" | "evidence" | "full">("off");
   const [retentionCfg, setRetentionCfg] = React.useState({
     evidenceHours: 24,
@@ -89,6 +91,8 @@ export default function SystemSettingsPage() {
   const [savingGlobalProxy, setSavingGlobalProxy] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
+  // 设置加载失败信息（空=正常）；失败时页面顶部展示错误与重试按钮。
+  const [loadError, setLoadError] = React.useState("");
   // 诊断包导出
   const [diagDetail, setDiagDetail] = React.useState(false);
   const [exportingDiag, setExportingDiag] = React.useState(false);
@@ -140,6 +144,8 @@ export default function SystemSettingsPage() {
 
   const apply = React.useCallback((s: Settings) => {
     setTrafficCapture(!!s.traffic_capture);
+    setAimdOn(s.engine_aimd !== false);
+    setStallMins(s.intent_stall_minutes ?? 120);
     setTrafficMode(s.traffic_mode ?? (s.traffic_capture ? "full" : "off"));
     setRetentionCfg({
       evidenceHours: s.traffic_evidence_window_hours ?? 24,
@@ -205,6 +211,20 @@ export default function SystemSettingsPage() {
       })
       .catch((e) => toast.error(tfNow("findings.i050", "保存失败：{message}", { message: (e as Error).message })))
       .finally(() => setSavingWorkers(false));
+  };
+
+  // AIMD/停滞看门狗保存（批次四设置接线）
+  const saveAimdStall = () => {
+    const mins = Number(stallMins);
+    if (!Number.isInteger(mins) || mins < 0 || mins > 1440) {
+      toast.error(tfNow("settings.stallRange", "看门狗阈值必须在 0-1440 分钟之间（0 = 关闭）"));
+      return;
+    }
+    api.setSettings({ engine_aimd: aimdOn, intent_stall_minutes: mins }).then(() => {
+      toast.success(tfNow("settings.aimdStallSaved", "AIMD / 停滞看门狗设置已保存"));
+    }).catch((e: Error) => {
+      toast.error(e.message);
+    });
   };
 
   const saveAutoFinish = () => {
@@ -387,7 +407,9 @@ export default function SystemSettingsPage() {
     api
       .detectPython()
       .then((r) => setPyInterp(r.python_interpreter))
-      .catch(() => undefined)
+      .catch((e) => {
+        toast.error(tf("settings.pythonDetectFailed", "探测失败：{message}", { message: (e as Error).message }));
+      })
       .finally(() => setSaving(false));
   };
 
@@ -395,7 +417,11 @@ export default function SystemSettingsPage() {
     api
       .settings()
       .then(apply)
-      .catch(() => undefined)
+      // 工程审查 N-FE-2：主加载失败此前静默——表单显示默认值，用户可能把
+      // 默认值当成现状保存覆盖。显式错误态 + 可重试。
+      .catch((e) => {
+        setLoadError((e as Error).message);
+      })
       .finally(() => setLoaded(true));
     // B10:压缩器模型下拉需要配置列表。best-effort——失败只是少几个选项。
     api
@@ -729,6 +755,33 @@ export default function SystemSettingsPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <PageHeader eyebrow={t("settings.eyebrow")} title={t("settings.title")} description={t("settings.description")} />
+
+      {/* 工程审查 N-FE-2：主加载失败必须可见——否则表单显示默认值，用户可能把
+          默认值当成现状保存覆盖。提供显式错误态与重试入口。 */}
+      {loadError !== "" && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+        >
+          <span className="text-destructive">
+            {tf("settings.loadFailed", "设置加载失败，当前展示的是默认值：{message}", { message: loadError })}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setLoadError("");
+              api
+                .settings()
+                .then(apply)
+                .catch((e) => setLoadError((e as Error).message))
+                .finally(() => setLoaded(true));
+            }}
+          >
+            {tf("common.retry", "重试")}
+          </Button>
+        </div>
+      )}
 
       {/* 两列网格 + 分区标题（参考内部版）：卡片按语义分组、同行等高；
           分区标题本身是 col-span-2 的网格项，因此总在新区块行首。 */}
@@ -1368,6 +1421,48 @@ export default function SystemSettingsPage() {
               </Card>
             )}
             <ResourceCard className="order-26 lg:col-span-2" />
+            {/* AIMD 自适应并发 + 意图停滞看门狗（批次四设置接线） */}
+            <Card className="order-27 lg:col-span-2">
+              <CardHeader>
+                <CardTitle className="text-sm">{tf("settings.aimdStallTitle", "AIMD 自适应并发 / 意图停滞看门狗")}</CardTitle>
+                <CardDescription className="text-xs">
+                  {tf("settings.aimdStallDesc", "AIMD 在内存水位/LLM 上游故障时自动降低新任务准入并发；看门狗提醒长时间无进展的 running 意图先写回或结束。")}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <div className="text-sm font-medium">{tf("settings.aimdToggle", "AIMD 自适应并发")}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {tf("settings.aimdToggleDesc", "压力信号（内存 / LLM 上游故障）自动降档新任务准入并发，稳定后恢复")}
+                    </div>
+                  </div>
+                  <Switch checked={aimdOn} onCheckedChange={setAimdOn} disabled={!loaded} />
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <div className="text-sm font-medium">{tf("settings.stallLabel", "意图停滞看门狗阈值（分钟）")}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {tf("settings.stallLabelDesc", "running 意图超过此阈值无模型/工具进展 → 写告警活动 + SteerWork 提醒（0 = 关闭）")}
+                    </div>
+                  </div>
+                  <Input
+                    type="number"
+                    className="w-24"
+                    min={0}
+                    max={1440}
+                    value={stallMins}
+                    onChange={(e) => setStallMins(Number(e.target.value))}
+                    disabled={!loaded}
+                  />
+                </div>
+                <div>
+                  <Button size="sm" onClick={saveAimdStall} disabled={!loaded}>
+                    {tf("common.save", "保存")}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         </section>
         <section id="model" className="scroll-mt-24 space-y-4">

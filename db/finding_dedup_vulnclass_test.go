@@ -9,7 +9,7 @@ import (
 // 修复前它们会全部命中 endpoint:<host>/ 强键、被合并进同一 findings 行，
 // 各自的报告随后互相覆盖。修复后必须是四条独立记录。
 func TestRecordFindingSameAssetDifferentVulnClassCreatesSeparateRows(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}
@@ -82,7 +82,7 @@ VALUES ('service','api.dedup-vc.test','dedup-vc.test') RETURNING id`).Scan(&asse
 
 // 同一端点、不同漏洞类别也不得合并：端点是位置，不是身份。
 func TestRecordFindingSameEndpointDifferentVulnClassDoesNotMerge(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}
@@ -140,7 +140,7 @@ VALUES ('service','api.dedup-ep.test','dedup-ep.test') RETURNING id`).Scan(&asse
 
 // 显式声明同一根因时，跨端点仍应合并——收紧位置键不能连正当的根因归并一起关掉。
 func TestRecordFindingExplicitRootCauseKeyMergesAcrossEndpoints(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}
@@ -199,7 +199,7 @@ VALUES ('service','api.dedup-rc.test','dedup-rc.test') RETURNING id`).Scan(&asse
 
 // 跨任务即使端点相同也不能合并。
 func TestRecordFindingCrossTaskSameEndpointDoesNotMerge(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}

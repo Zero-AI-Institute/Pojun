@@ -1,5 +1,155 @@
 # 更新日志
 
+## [0.4.146] - 2026-12-29
+
+### 新增：收尾闸门——非超时收尾先写回再硬砍（内部版 v0.12.71 取长）
+
+- 轮数上限 / 预算用尽 / 人工结束时，在跑 worker 不再空烧到 5 分钟 drain 硬取消：收尾
+  先给每条在跑意图入队「只写回、然后结束」指令 + 闸门拦截命令/探测类工具（只放行
+  record_fact/report_finding/insert_assets/Write 等写回与只读），模型无视指令时按被拦
+  次数有界取消。已写回的内容全部保留。settlement 工具白名单新增 Write/Edit/MultiEdit
+  （交付物落任务目录，不再只塞 record_fact）。
+
+### 新增：终态恢复续跑 reopen（内部版 v0.12.72 取长）
+
+- 新增 POST /api/tasks/{id}/reopen（需 confirm=true）：把 done/failed/timeout 任务恢复
+  为 running 继续执行。事实/漏洞/资产/报告全部保留，仅重置超时与轮数预算。与「重跑」
+  （清空全部产物重来）互补；任务列表与详情页均有入口（done/failed 渲染恢复按钮，
+  timeout 走原有重启路径）。
+- 终态原因码落库（terminal_reason 列）：前端按原因显示「人工停止 / 达到最大规划轮数 /
+  预算耗尽 / 连续多轮无新增 / 覆盖率达标 / 到达截止」——不再把所有未完成收尾统一显示
+  成「已超时」。
+
+### 新增：意图停滞看门狗（内部版 v0.12.80 取长）
+
+- 每 5 分钟扫一遍 running 意图，用 LLM 用量/工具用量账本推导最近进展（零新记账）。
+  停滞超 intent_stall_minutes（默认 120 分钟，0=关）→ 写一条可见告警活动 + SteerWork
+  提醒该意图「先写回或结束」，同意图每小时最多提醒一次。running 意图在 LLM 悬挂/
+  反复重试时此前没有任何时间维回收机制。
+
+### 新增：AIMD 自适应并发（内部版 v0.12.80/92/93 终态取长）
+
+- 任务准入并发随资源压力自适应：压力信号（LLM 上游故障 / 内存水位 ≥90%）→ 乘性降档
+  ×0.5（下限 0.1）；稳定期每 2 分钟加性恢复 +0.1 回到 1.0。15 秒冷却合并同一波故障
+  触发的压力风暴（避免几十个 429 瞬间把并发打到底反而制造饥饿）。系数只影响新任务
+  准入，在跑任务不受影响。系数 1.0 时行为与无 AIMD 完全相同。
+
+### 新增：冷启动预热（可选）
+
+- 重启后任务准入并发从静态上限的 1/4 线性爬升到上限，防重启风暴。默认关闭，
+  POJUN_BOOT_WARMUP_SECONDS=600 开启。
+
+### 新增：交付门禁 checklist + 证据冻结清单（内部版 v0.12.81 取长）
+
+- POST /api/tasks/{id}/evidence-freeze：把当前活跃漏洞的证据哈希冻结到清单文件（原子
+  写入，sha256 逐条比对）。
+- GET /api/tasks/{id}/delivery-gate：四项确定性门禁（不调模型）——报告已产出 / 证据已
+  冻结且与当前哈希一致 / 攻击链可回溯（finding 节点在探索图有入边）/ 证据可追溯（非空
+  且有流量绑定或冻结哈希匹配）。逐项输出通过状态与缺失数。
+
+### 新增：planner 语义重复候选 + merge_findings 工具（内部版 v0.12.71 取长）
+
+- 弱键判重之外补语义候选（同任务/同漏洞类别/资产交集/标题 Jaccard≥0.18 CJK bigram）
+  ——结构化字段缺失时也能露出明显重复上报（内部版任务 #110 的 #903 没看到 #899/#900）。
+  只提示不自动合并。
+- 新增 planner 工具 merge_findings：合并同任务重复漏洞记录（此前 report_finding 的
+  merge_into 只作用于新报告，已落库的重复没有 agent 侧合并路径）。reason 必填留审计。
+
+### 新增：API 统一压缩与 ETag/304（内部版 v0.12.85 取长）
+
+- /api/ 出口 JSON≥1KB 自动 gzip（Accept-Encoding q 值感知）；GET 200 弱 ETag +
+  If-None-Match 命中返回 304（body 空）——轮询页面（任务列表 10s、会话 5s）不再每次
+  完整重传几百 KB。SSE/文件下载/已压缩响应透传。前端 api.ts 配合 GET ETag 内存缓存
+  （96 条 / 8MB LRU，token 变化即清空）。
+
+### 新增：任务列表目标进度/漏洞列排序
+
+- goals/findings 两列支持排序：目标按完成率（无目标沉底），漏洞按严重度加权（critical
+  ×4 / high×3 / medium×2 / low×1）+ 总数二次排序。
+
+### 新增：auto_rounds 有产出延长（内部版 v0.12.71 取长）
+
+- 轮数上限到点后不再一刀切：近 12 轮仍有新增（事实+2 / 新漏洞 / 新已测资产）则按步长
+  延长（步长=配置 1/4 至少 5，硬上限=配置×3），延长原因写任务活动流可见；无产出按配置
+  轮数收尾。设置项 auto_finish_extend_on_progress（默认开）。
+
+### 新增：MCP 失败指数退避（内部版 v0.12.78 取长）
+
+- MCP 连接失败从固定 10 分钟改为连续失败指数退避（10→20→40→80 封顶 1h）。资源紧张
+  实例不再每 10 分钟 fork 一次注定失败的 mcp-runner。
+
+### 新增：压缩守卫三件套（内部版 v0.12.78/82 取长）
+
+- 全局并发信号量（默认 8，跨探索共享）——23 个任务同时压缩 ≈ 92 路打同一上游的问题
+  根治。块级失败预算（同签名连续 3 败 24h 跳过，防线上 4300+ 条重试风暴）。健康降级
+  （最近 20 次失败率 ≥60% 暂停 10 分钟让路 worker）。
+
+### 新增：诊断滚动快照 + 异常退出事故归档（内部版 v0.12.80 取长）
+
+- 每分钟往 data/diagnostics/rollup/ 追加一行运行指标（goroutines / 内存 / 活跃任务 /
+  停滞意图数），本地环形保留 48h。启动时检测 run.marker 异常退出并归档 incident 现场
+  （OOM / kill -9 后不再没有排查线索）。
+
+### 新增：其他
+
+- 账本三表（llm_usage / activity / tool_usage）按 storage_ledger_keep_days（默认 14 天，
+  0=关）定时回收——内部版线上实测 24h 50 万次调用即 DB 22GB 的主因之一。activity 分层：
+  usage/thinking 行短保留、终态超期任务历史回收、运行中任务完整保留。
+- mihomo 无 AVX2 的 Linux 自动选 compatible 包（此前启动即 illegal instruction）+ 出口
+  探测就绪重试。
+- add_hint 流量绑定关闭时降级保存纯文本（此前整条拒绝，内部版线上 24h 230+ 次报错）。
+- mihomo/KEV/漏洞情报：KEV 增加 GitHub 镜像回退（cisa.gov 地区 403 时自动切换）；
+  NVD 大页经代理超时后直连重试一次；GHSA 游标修复（此前每 30 分钟重复拉同一窗口）。
+- llm_usage / tool_usage 表按 intent_id 记账（停滞看门狗数据层）。
+
+### 修复
+
+- **报告预览重复计数**：预览把已合并的 duplicate 也列进报告（摘要「确认发现」比发现页/
+  导出多）。预览现在与导出口径一致，剔除 duplicate/false_positive/ignored/risk_accepted。
+- **manual finish 后 reopen 永久 409**：落终态未清 settling 内存态，恢复续跑永远被
+  「正在收尾」拒绝。
+- **模型超时一把尺子**：响应头等待（默认 300s，POJUN_LLM_RESPONSE_HEADER_SECONDS 可调）
+  与流空闲（180s）分离；非流式请求不再套首包看门狗——本地慢模型（vLLM/Ollama 冷加载/
+  长思考）不再被误判超时。连接测试墙钟写死 30s→默认 60s 可配。
+- **启动期 PostgreSQL 晚就绪**：进程内有界重试（默认 6 分钟，POJUN_DB_WAIT_SECONDS 可调），
+  认证/配置错误仍立即失败。此前启动即 log.Fatalf 退出 + systemd 5 次放弃 = failed 不自愈。
+- **登录错误信息泄露**：不再回显服务端 err.message（可能携带「账号不存在」「账号已锁定」
+  等账号态信息被用于枚举）。改为状态码到固定本地化文案映射。
+- **主题切换丢偏好**：乐观提交 + fire-and-forget 静默失败；现在先落库成功再提交本地状态，
+  失败 toast 提示。
+- **窄屏页签条溢出不可滚动**：漏洞页与模型页 TabsList 加横向滚动包裹。
+- **LLM 额度窗口标签未本地化**。
+- **终端意图软删白名单**：exhausted/blocked/stopped 状态此前不在软删白名单（连 stopped
+  也没有），空转意图删不掉。done 不放开（yields 血缘走 retire/superseded_by 语义）。
+- **测试数据库隔离**：测试只认 POJUN_TEST_PG_DSN（推荐）或 POJUN_PG_DSN，不再回退到
+  config.json——此前会静默连上运行时业务库。
+- **TestMain defer 清理失效**：db/server/agent 三包 defer 与 os.Exit 并用导致
+  advisory-lock 解锁永不执行——改为显式解锁后退出。
+- **脚本旧名残留**：部署手册 24 处操作性 artex 命令（systemctl/psql/chown/用户名）全部
+  修正；devtest.ps1 环境变量名 ARTEX_PG_DSN（Go 端从不读取→Windows 全量测试静默假绿）
+  改 POJUN_TEST_PG_DSN；卸载说明补 pojun-hostd 服务单元清理。
+- **ClaimIntent 残留原因码**：重开 blocked 意图时清 blocked_reason/completed_at——UI 不
+  再把刚重开的意图显示成「额度耗尽阻塞」。
+- **英文全量 UI 扫译 + srv.* 服务端文案采集**（PR #171）+ **NVD/GHSA 漏洞情报同步修复**
+  （PR #172）。
+
+### 优化
+
+- **systemd 递增重启**：StartLimit 300s/5→600s/4 + RestartSteps=5/RestartMaxDelaySec=120
+  （旧 systemd 忽略未知键安全降级），主+hostd 双单元。数据库慢就绪/上游抖动不再被固定
+  5 秒高频撞墙。
+- **CI 门禁**：发布必须过测试（此前 tag 可完全绕过）；i18n 五语键齐+字典一致性接入 CI；
+  Biome lint 增量基线（存量 200 error 锁死只许减）。
+- **备份恢复**：backup.sh/restore.sh/backup-windows.ps1 全覆盖（PostgreSQL+应用数据+
+  配置密钥，SHA256SUMS 回读自检，保留策略）；部署手册备份/恢复节重写。
+- **流提交判定收编**：llmpool 与 server 双份手工镜像（改一处漏一处即故障转移重放语义
+  漂移）收编为 llmpool.StreamEventCommitsOutput 单一实现。
+- **前端**：删除全部记录等破坏性操作失败补 toast（此前 .catch(()=>{}) 静默）；设置页主
+  加载失败补错误态横幅+重试（此前表单静默显示默认值）；.gitignore 工作区卫生。
+- **install.sh 卸载说明**：补 pojun-hostd 服务单元清理 + Docker down -v 删库警示。
+
+
+
 本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
 ## [0.4.145] - 2026-12-19

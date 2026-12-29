@@ -8,7 +8,7 @@ import (
 
 // 同任务同指纹的重复上报:不插新行,证据合并,返回原 finding_id + Duplicate。
 func TestRecordFindingDedup(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}

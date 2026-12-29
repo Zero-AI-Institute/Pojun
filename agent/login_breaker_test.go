@@ -86,7 +86,7 @@ func TestClassifyLoginOutcome(t *testing.T) {
 // ── session_login 端到端（真实 PG + httptest） ─────────────────────
 
 func TestSessionLoginBreakerIntegration(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}
@@ -199,7 +199,7 @@ RETURNING id`, task.ID).Scan(&assetID); err != nil {
 // 审计 F1：auth_index 必须与 list_assets 的 auth 数组原始顺序同源；
 // 无效条目（无可用字段）要显式报错并列出有效索引，而不是静默错位取用。
 func TestSessionLoginInvalidAuthIndexErrors(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}

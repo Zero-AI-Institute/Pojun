@@ -1087,7 +1087,7 @@ curl -fsSL .../install.sh | sudo bash -s -- --mode=docker
 ```
 
 幂等：重复执行 = 原地升级；`config.json` / `jwt.key` / 数据 / 数据库不动。
-卸载：`systemctl disable --now pojun pojun-hostd && rm -rf /opt/pojun`。
+卸载：`systemctl disable --now pojun pojun-hostd && rm -rf /opt/pojun && rm -f /etc/systemd/system/pojun.service /etc/systemd/system/pojun-hostd.service /usr/local/bin/pojun-hostd && systemctl daemon-reload`。
 
 ### 方式二：Docker Compose 直跑（ghcr 已发布镜像）
 
@@ -1114,7 +1114,7 @@ docker compose -f docker-compose.yml -f docker-compose.windows.yml up -d
 - **回连接收器**：容器内 direct 模式解析出的 LHOST 是容器网段 IP，外部目标连不到——
   在「监听器 / C2」页把出口形态设为 **manual**、地址填 Windows 宿主机的局域网 IP
   （`ipconfig` 查看），监听端口与映射端口 1:1 对应；Windows 防火墙放行对应端口；
-- 数据备份：`docker run --rm -v <项目名>_pojun-data:/data -v "%cd%:/backup" alpine tar czf /backup/pojun-data.tgz -C /data .`；
+- 数据备份：`powershell -ExecutionPolicy Bypass -File scripts\backup-windows.ps1`（同时备份 PostgreSQL 与应用数据双卷，带 SHA256 校验清单；详见部署手册）；
 - 其余与 Linux 相同：镜像内置常用渗透工具链 / LibreOffice / Playwright，无需在
   Windows 宿主机安装任何工具链。建议 Docker Desktop 分配 ≥8G 内存。
 

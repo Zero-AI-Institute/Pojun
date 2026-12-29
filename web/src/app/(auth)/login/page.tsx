@@ -81,19 +81,21 @@ export default function LoginPage() {
   }
 
   function describeLoginError(e: unknown, mfaStage: boolean): string {
-    const err = e as Error & { status?: number };
-    if (!err.status) return t("auth.login.connFailed");
-    if (err.status === 429) return err.message || t("auth.login.rateLimited");
-    if (err.status === 503) return err.message || t("auth.login.mfaUnavailable");
+    // 工程审查 P2（内部版 v0.12.9x 取长）：不再回显服务端 err.message——它可能
+    // 携带账号态信息（「账号已锁定」「用户不存在」等可被用于账号枚举）。
+    // 状态码到固定本地化文案一一映射。
+    const err = e as { status?: number; message?: unknown } | null;
+    if (!err?.status) return t("auth.login.connFailed");
+    if (err.status === 429) return t("auth.login.rateLimited");
+    if (err.status === 503) return t("auth.login.mfaUnavailable");
     if (mfaStage) {
-      return err.status === 401
-        ? err.message || t("auth.login.wrongCode")
-        : err.message || tf("auth.login.verifyFailed", "验证失败，请稍后再试");
+      return err.status === 401 ? t("auth.login.wrongCode") : tf("auth.login.verifyFailed", "验证失败，请稍后再试");
     }
-    if (err.status === 403 && err.message.includes(tfNow("shell.i001", "未初始化")))
+    if (err.status === 403 && typeof err.message === "string" && err.message.includes(tfNow("shell.i001", "未初始化")))
       return t("auth.login.notInitialized");
+    if (err.status === 403) return tf("auth.login.serviceNotReady", "服务暂不可用，请稍后再试");
     if (err.status === 401) return t("auth.login.wrongCredentials");
-    return err.message || tf("auth.login.failed", "登录失败，请稍后再试");
+    return tf("auth.login.failed", "登录失败，请稍后再试");
   }
 
   async function handleSubmit(e: React.FormEvent) {

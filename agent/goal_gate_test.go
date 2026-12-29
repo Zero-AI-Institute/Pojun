@@ -32,7 +32,7 @@ func TestGoalRequiresCapabilityEvidence(t *testing.T) {
 }
 
 func TestProveGoalCapabilityGate(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}
@@ -97,7 +97,7 @@ func TestProveGoalCapabilityGate(t *testing.T) {
 
 // 「确认是否存在」类目标用否定性 fact 证明是合法的，不能被能力门槛误伤。
 func TestProveGoalNegativeGoalAllowsFact(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}

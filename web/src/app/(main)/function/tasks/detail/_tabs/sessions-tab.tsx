@@ -430,6 +430,11 @@ function SessionItem({
     !deleted &&
     // pending = 待领(open)意图;连同运行中/已暂停都允许删除。
     (s.status === "running" || s.status === "paused" || s.status === "pending");
+  // 终态意图（批七批次二，内部版 v0.12.76 取长）：预算耗尽/执行出错/已停止也
+  // 允许【软删除】清理列表噪音（保留产出与血缘）；真删除对终态禁用。
+  const terminalCancellable =
+    s.role === "worker" &&
+    (s.status === "exhausted" || s.status === "blocked" || s.status === "stopped");
   return (
     <div
       className={cn(
@@ -476,7 +481,7 @@ function SessionItem({
           </span>
         )}
       </button>
-      {cancellable && (
+      {(cancellable || terminalCancellable) && (
         <div className="flex shrink-0 items-center gap-0.5 pr-1 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/session:opacity-100 sm:group-focus-within/session:opacity-100">
           <Button
             type="button"
@@ -1866,6 +1871,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                           deleted={meta?.deleted}
                           onCancel={() => {
                             setCancelIntent(s);
+                            // 终态意图只支持软删除（批次二）
+                            if (s.status === "exhausted" || s.status === "blocked" || s.status === "stopped") setDeleteMode("soft");
                           }}
                         />
                       );
@@ -1933,6 +1940,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                                     deleted={meta?.deleted}
                                     onCancel={() => {
                                       setCancelIntent(s);
+                                      // 终态意图只支持软删除（批次二）
+                                      if (s.status === "exhausted" || s.status === "blocked" || s.status === "stopped") setDeleteMode("soft");
                                     }}
                                   />
                                 );
@@ -2388,6 +2397,8 @@ export function SessionsTab({ taskId }: { taskId: string }) {
                 <button
                   type="button"
                   onClick={() => setDeleteMode("hard")}
+                  disabled={!!cancelIntent && (cancelIntent.status === "exhausted" || cancelIntent.status === "blocked" || cancelIntent.status === "stopped")}
+                  title={cancelIntent && (cancelIntent.status === "exhausted" || cancelIntent.status === "blocked" || cancelIntent.status === "stopped") ? tfNow("tasks.terminalSoftOnly", "终态意图仅支持软删除（保留产出与血缘）") : undefined}
                   className={cn(
                     "rounded-md border px-3 py-2 text-left text-sm transition-colors",
                     deleteMode === "hard" ? "border-destructive bg-destructive/5" : "hover:bg-accent",

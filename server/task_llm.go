@@ -1,7 +1,6 @@
 package server
 
 import (
-	"regexp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +8,7 @@ import (
 	"iter"
 	"log"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +17,7 @@ import (
 	"github.com/Autumn-27/norma/transcript"
 	"github.com/chu0119/pojun/agent"
 	"github.com/chu0119/pojun/db"
+	"github.com/chu0119/pojun/llmpool"
 	"github.com/chu0119/pojun/llmrec"
 )
 
@@ -444,6 +445,9 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 			hooks.transition(selection, transition, callErr)
 		}
 		if !transition.Stale && transition.NextProfileID == nil {
+			// 上游-wide 故障（整条链耗尽）是 AIMD 压力信号（批次四 B1 接线）：
+			// 15 秒冷却合并压力风暴，系数只影响新任务准入。
+			notifyAIMDPressure("LLM 上游故障：任务链耗尽")
 			return llm.Message{}, "", llm.Usage{}, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, quotaExhausted: shouldPermanentlyExhaustProfile(callErr), cause: callErr}
 		}
 		// 没有任何输出交付给调用方,换下一个 profile 重放同一逻辑请求是安全的。
@@ -486,7 +490,7 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 						streamErr = err
 						break
 					}
-					if !committed && !streamEventCommitsOutput(event) {
+					if !committed && !llmpool.StreamEventCommitsOutput(event) {
 						pending = append(pending, event)
 						continue
 					}
@@ -578,25 +582,13 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 				hooks.transition(selection, transition, streamErr)
 			}
 			if committed || (!transition.Stale && transition.NextProfileID == nil) {
+				notifyAIMDPressure("LLM 上游故障：流式链耗尽")
 				yield(llm.StreamEvent{}, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, quotaExhausted: shouldPermanentlyExhaustProfile(streamErr), cause: streamErr})
 				return
 			}
 			// No event reached the caller, so replaying the same logical request on
 			// the next profile cannot duplicate model output or tool execution.
 		}
-	}
-}
-
-func streamEventCommitsOutput(event llm.StreamEvent) bool {
-	// v0.4.96（内部版 v0.9.50）：SEThinkingDelta 不算已提交——思考增量丢失可
-	// 重生成，重放无害；正文/工具调用才算提交，thinking 后断流仍可安全重放。
-	switch event.Type {
-	case llm.SETextDelta, llm.SEToolInputJSON:
-		return event.Text != ""
-	case llm.SEToolUseStart, llm.SEMessageDelta, llm.SEMessageStop:
-		return true
-	default:
-		return false
 	}
 }
 
@@ -948,7 +940,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	maProxy, maCA := s.m.ProxyAddr(), s.m.ProxyCACert()
 	main.SetProxy(maProxy, maCA)
 	main.SetWebSearch(s.webSearchFor("mainagent"))
-	main.SetSteerWork(s.engine.SteerWork) // steer_work：人对运行中 work 实时纠偏
+	main.SetSteerWork(s.engine.SteerWork)       // steer_work：人对运行中 work 实时纠偏
 	main.SetSteerTaskWorkers(func(msg string) { // set_constraints 变更 → 同步给任务全部运行中 worker（批四 A4）
 		s.engine.SteerTaskWorkers(t.ID, msg)
 	})

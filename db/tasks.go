@@ -643,7 +643,9 @@ WHERE id=$1 AND deleted_at IS NULL AND status='timeout'`, id, restartNote)
 }
 
 // DeleteTask preserves the historical behavior: remove the task and its
-// exploration subgraph while retaining global assets.
+// exploration subgraph while retaining global assets and findings（删任务保漏洞
+// 是设计语义：漏洞属于全局台账，任务删除后并入「未归属」分组继续展示，
+// TestFindingGroupsAndUnassignedPaging 钉死该行为——孤儿不是缺陷而是台账形态）。
 func (d *DB) DeleteTask(id int64) error {
 	_, err := d.DeleteTaskCascade(id, false, false)
 	return err

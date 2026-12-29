@@ -176,8 +176,10 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				}
 				cl, err := connectMCP(ctx, m)
 				if err != nil {
-					log.Printf("[mcp] %s 连接失败: %v（10 分钟内不再重试）", m.Name, err)
+					log.Printf("[mcp] %s 连接失败: %v（指数退避，最长 1 小时内不再重试）", m.Name, err)
 					markMCPFailed(m.Name, 10*time.Minute)
+					// 进程 fork 连续失败是资源压力信号（批次四 B1 接线）：汇入 AIMD。
+					notifyAIMDPressure("MCP 连接连续失败（fork/进程压力）")
 					continue
 				}
 				clearMCPFailure(m.Name) // 连上了：清掉失败记录，下轮照常重连

@@ -189,7 +189,7 @@ func TestProbeVisionConfigDoesNotUseStopReasonAsReply(t *testing.T) {
 // 保存配置的向后兼容：旧客户端不发送 vision_mode 时不得把 on/off 重置成自动；
 // 显式发送 "" 才表示回到自动档。
 func TestPGSaveProfilePreservesVisionMode(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
@@ -246,7 +246,7 @@ func TestPGSaveProfilePreservesVisionMode(t *testing.T) {
 }
 
 func TestLLMVisionProbeEndpointPersistsResult(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}

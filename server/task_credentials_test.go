@@ -37,7 +37,7 @@ func TestTaskCredentialDTOAndPromptHideSecrets(t *testing.T) {
 }
 
 func TestTaskCredentialBreakerStateMachine(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}
@@ -85,7 +85,7 @@ func TestTaskCredentialBreakerStateMachine(t *testing.T) {
 }
 
 func TestTaskCredentialsHandlerRedactsSecret(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}

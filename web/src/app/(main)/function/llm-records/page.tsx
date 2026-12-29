@@ -33,6 +33,7 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { tfNow } from "@/lib/i18n/now";
+import { toast } from "sonner";
 import type { LLMRecordDetail, LLMRecordItem, LLMTask } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -169,7 +170,9 @@ export default function LLMRecordsPage() {
         setRecEnabled(!!s.llm_record);
         if (s.llm_record_body_mode) setRecBodyMode(s.llm_record_body_mode);
       })
-      .catch(() => {});
+      .catch((e) => {
+        toast.error(tfNow("llm.settingsLoadFailed", "记录设置读取失败：{message}", { message: (e as Error).message }));
+      });
     return () => {
       alive = false;
     };
@@ -227,7 +230,10 @@ export default function LLMRecordsPage() {
         setRecords(r.records ?? []);
         setTotal(r.total ?? 0);
       })
-      .catch(() => {})
+      // 工程审查 N-FE-1：加载失败此前静默吞掉，用户只看到空列表无解释。
+      .catch((e) => {
+        if (alive) toast.error(tfNow("llm.loadFailed", "加载失败：{message}", { message: (e as Error).message }));
+      })
       .finally(() => alive && setLoading(false));
     api
       .llmTasks()
@@ -253,7 +259,10 @@ export default function LLMRecordsPage() {
         setPage(0);
         setReloadTick((t) => t + 1);
       })
-      .catch(() => {})
+      // 工程审查 N-FE-1：删除全部记录是破坏性操作，失败必须可见。
+      .catch((e) => {
+        toast.error(tfNow("llm.deleteFailed", "删除失败：{message}", { message: (e as Error).message }));
+      })
       .finally(() => setDeleting(false));
   };
 

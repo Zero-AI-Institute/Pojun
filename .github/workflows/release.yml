@@ -8,6 +8,48 @@ permissions:
   packages: write # 推送镜像到 GHCR 需要
 
 jobs:
+  # ⓪ 后端质量门禁（工程审查 PJ-006 整改）：此前 release 与 ci 零耦合，
+  # tag 可指向未经任何测试的 commit。现在发布必须先过与 CI 同口径的
+  # build/vet/全量测试；任一步失败 → binaries 及后续 job 全部不发。
+  backend-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pojun
+          POSTGRES_PASSWORD: pojuntest
+          POSTGRES_DB: pojun_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pojun"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      POJUN_PG_DSN: postgres://pojun:pojuntest@localhost:5432/pojun_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Download Go modules (retry transient proxy errors)
+        run: |
+          for i in 1 2 3 4; do
+            if go mod download; then exit 0; fi
+            echo "go mod download failed (attempt $i), retrying in $((i * 10))s..."
+            sleep $((i * 10))
+          done
+          go mod download
+      - name: Build
+        run: go build ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -p 1 ./... -count=1
+
   # ① 前端静态导出（一次），产物给交叉编译各平台复用
   frontend:
     runs-on: ubuntu-latest
@@ -30,7 +72,7 @@ jobs:
   # ② Linux 交叉编译（amd64/arm64，内嵌前端）+ 打 zip。
   #    暂不适配 Windows/macOS：产品定位是 Linux 服务器常驻部署。
   binaries:
-    needs: frontend
+    needs: [frontend, backend-tests]
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -43,7 +85,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26"
+          go-version-file: go.mod
           cache: true
       - uses: actions/download-artifact@v4
         with:
@@ -153,7 +195,7 @@ jobs:
             echo ""
             echo "**Windows**：使用 Docker Desktop（WSL2 后端），见 README「快速开始」。"
             echo "**升级**：已有部署走页面「一键更新」，或用本页对应平台的 zip + SHA256SUMS 原地换装。"
-            echo "**镜像**：\`ghcr.io/chu0119/pojun:$GITHUB_REF_NAME\`（amd64/arm64；Docker 形态工具链随镜像内置）。"
+            echo "**镜像**：\`ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]'):$GITHUB_REF_NAME\`（amd64/arm64；Docker 形态工具链随镜像内置）。"
             echo ""
             echo "详细安装/配置/预设说明见 README 与 docs/部署手册.md。"
             echo ""
@@ -244,7 +286,7 @@ jobs:
           DOCKERHUB_OK: ${{ needs.docker-cred-check.outputs.ok }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          imgs="ghcr.io/chu0119/pojun"
+          imgs="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           if [ "$DOCKERHUB_OK" = "true" ] && [ -n "$DOCKERHUB_USERNAME" ]; then
             imgs="$imgs,${DOCKERHUB_USERNAME}/pojun"
           fi

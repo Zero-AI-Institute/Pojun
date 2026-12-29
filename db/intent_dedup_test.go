@@ -25,7 +25,7 @@ func TestNormalizeIntentText(t *testing.T) {
 
 // FindSimilarOpenIntent 是派发去重：同任务里高度相似的 open/running 意图不再重复下发。
 func TestFindSimilarOpenIntent(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}

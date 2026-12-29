@@ -3,8 +3,31 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// TestPostgresDSNNoConfigFallback（工程审查 PJ-001 回归钉）：TestPostgresDSN 只认
+// POJUN_TEST_PG_DSN / POJUN_PG_DSN，绝不回退到 config.json——否则测试会静默连上
+// 运行时业务库。
+func TestPostgresDSNNoConfigFallback(t *testing.T) {
+	t.Setenv("POJUN_TEST_PG_DSN", "postgres://t/x")
+	if got, src, err := TestPostgresDSN(); err != nil || got != "postgres://t/x" || src != "环境变量 POJUN_TEST_PG_DSN" {
+		t.Fatalf("POJUN_TEST_PG_DSN 应最高优先：got=%q src=%q err=%v", got, src, err)
+	}
+	// 两个 env 都清空后必须报错——即使 CWD 存在可解析的 config.json。
+	t.Setenv("POJUN_TEST_PG_DSN", "")
+	t.Setenv("POJUN_PG_DSN", "")
+	if _, src, err := TestPostgresDSN(); err == nil {
+		t.Fatalf("无 env 时必须报错，却返回了来源 %q（测试回退到了非环境变量来源）", src)
+	}
+	// 运行时链路的哨兵（TestMain 在两个 env 全无时置位）：PostgresDSN 必须拒绝
+	// config.json，让 NewManager 系测试也显式报错而不是静默连业务库。
+	t.Setenv("POJUN_TEST_NO_CONFIG_DSN", "1")
+	if _, _, err := PostgresDSN(); err == nil || !strings.Contains(err.Error(), "PJ-001") {
+		t.Fatalf("哨兵应拒绝 config.json 回退：err=%v", err)
+	}
+}
 
 func TestPostgresDSNPrecedence(t *testing.T) {
 	dir := t.TempDir()

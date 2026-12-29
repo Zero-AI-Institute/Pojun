@@ -27,7 +27,7 @@ func TestTaskBudgetConfigEnabled(t *testing.T) {
 }
 
 func TestTaskBudgetFromPGSettings(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}

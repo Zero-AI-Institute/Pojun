@@ -661,7 +661,13 @@ func (s *ExplorationStore) SoftDeleteIntent(id int64, reason string) (string, er
 		}
 		return "", err
 	}
-	if state != "running" && state != "paused" && state != "open" {
+	// v0.12.76 取长（工程审查批次二）：终态（exhausted/blocked/stopped）也允许软删
+	// ——用户反馈「空转意图删不掉一直挂着」。这些状态不会再被 worker 领取，软删
+	// 只是把噪音从列表清掉，产出与血缘全保留。done 不放开：它带 yields/血缘，
+	// 删除语义应走 planner 的 retire（有护栏与 superseded_by 要求），用户侧删
+	// done 会静默丢掉完成记录。
+	if state != "running" && state != "paused" && state != "open" && state != "stopped" &&
+		state != "exhausted" && state != "blocked" {
 		return "", fmt.Errorf("%w: intent state %s cannot be deleted", ErrIntentStateConflict, state)
 	}
 	if _, err := tx.Exec(`UPDATE exploration_nodes
@@ -1482,8 +1488,12 @@ WHERE exploration_id=$1 AND kind='goal' AND state='open')`, s.expID).Scan(&exist
 }
 
 // ClaimIntent atomically moves an open intent to running. Returns true if claimed.
+// 重开一条此前 blocked 的意图时顺带清掉 blocked_reason/completed_at（内部版
+// v0.12.78 取长，工程审查批次一 A5）：残留的旧原因码会让 UI 把刚重开的意图
+// 继续显示成「因额度耗尽阻塞」，completed_at 残留则影响运行时长统计。
 func (s *ExplorationStore) ClaimIntent(id int64, owner string) (bool, error) {
-	res, err := s.db.Exec(`UPDATE exploration_nodes SET state='running', owner=$1
+	res, err := s.db.Exec(`UPDATE exploration_nodes SET state='running', owner=$1,
+blocked_reason=NULL, completed_at=NULL
 WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state='open'`, owner, id, s.expID)
 	if err != nil {
 		return false, err

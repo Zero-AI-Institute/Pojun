@@ -10,7 +10,7 @@ import (
 )
 
 func TestTrafficRetentionStatusEndpoint(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}

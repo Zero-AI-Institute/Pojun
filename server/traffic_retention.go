@@ -15,6 +15,7 @@ import (
 
 const (
 	settingTrafficRetentionDays = "traffic_retention_days"
+	settingStorageLedgerKeep    = "storage_ledger_keep_days"
 	defaultTrafficRetentionDays = 0
 	maxTrafficRetentionDays     = 3650
 
@@ -72,6 +73,15 @@ func (s *Server) settingInt(key string, def, lo, hi int) int {
 
 func (s *Server) trafficRetentionDays() int {
 	return s.settingInt(settingTrafficRetentionDays, defaultTrafficRetentionDays, 0, maxTrafficRetentionDays)
+}
+
+// ledgerKeepDays 返回账本三表（llm_usage/activity/tool_usage）的保留天数
+// （工程审查批次一 A2，内部版 v0.12.78 取长）。默认 14 天——长跑实例这三张表
+// 无限累积（内部版实测 24h 50 万次调用即 50 万行，DB 22GB 的主因之一）；
+// 0=关闭。activity 只回收 usage/thinking 行与「终态且超期」任务的历史，
+// 运行中/近期任务的会话回放完整保留。
+func (s *Server) ledgerKeepDays() int {
+	return s.settingInt(settingStorageLedgerKeep, 14, 0, 3650)
 }
 
 func (s *Server) trafficEvidenceHours() int {
@@ -430,6 +440,35 @@ func (s *Server) runScheduledRetention(ctx context.Context) {
 		log.Printf("[llm-retention] 自动清理失败: %v", err)
 	} else if res.Deleted > 0 {
 		log.Printf("[llm-retention] 已清理 %d 条 LLM 审计（保留 %d 天 / %d 行）", res.Deleted, res.KeepDays, res.MaxRows)
+	}
+
+	// 账本三表按 storage_ledger_keep_days 回收（批次一 A2）。activity 只动
+	// usage/thinking 行与「终态且超期」任务的历史；llm_usage/tool_usage 是纯
+	// 计量账本，按时间整批回收。
+	if s.m != nil && s.m.pg != nil {
+		if keep := s.ledgerKeepDays(); keep > 0 {
+			cutoff := time.Now().Add(-time.Duration(keep) * 24 * time.Hour)
+			var total int64
+			for _, step := range []struct {
+				name string
+				del  func(context.Context, time.Time, int) (int64, error)
+			}{
+				{"llm_usage", s.m.pg.DeleteLLMUsageBefore},
+				{"activity(usage/thinking)", s.m.pg.DeleteActivityNoiseBefore},
+				{"activity(终态任务历史)", s.m.pg.DeleteTerminalTaskActivityBefore},
+				{"tool_usage", s.m.pg.DeleteToolUsageBefore},
+			} {
+				n, err := step.del(ctx, cutoff, 1000)
+				if err != nil {
+					log.Printf("[ledger-retention] %s 回收失败: %v", step.name, err)
+					continue
+				}
+				total += n
+			}
+			if total > 0 {
+				log.Printf("[ledger-retention] 已回收账本 %d 行（storage_ledger_keep_days=%d 天）", total, keep)
+			}
+		}
 	}
 	if _, err := s.pruneOrphanStorage(ctx, false); err != nil {
 		log.Printf("[storage-patrol] 孤儿清理失败: %v", err)

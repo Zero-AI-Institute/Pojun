@@ -81,8 +81,25 @@ jobs:
       - name: Unit tests
         run: npm test
         working-directory: web
-      # lint 暂不进门禁：存量 75 个 error 均为行为级修复（空 catch 补处理、悬浮
-      # Promise 补 await、a11y），与最小 diff 原则冲突，留作独立治理任务；
+      # 五语言键集一致 + web 字典与根字典字节级一致（工程审查 N-CI-2：文档声称的
+      # 门禁此前实际未接入任何 workflow）。
+      - name: i18n gate (key parity + dict byte parity)
+        run: node scripts/i18n-check.mjs
+      # lint 增量门禁（工程审查 PJ-007）：存量 203 个 error 为行为级修复（空 catch
+      # 补处理、悬浮 Promise 补 await、a11y），留独立治理；基线文件锁死总量，
+      # 新增即红。清零后把基线改成 0 即全量门禁。
+      - name: Biome lint gate (no new errors beyond baseline)
+        working-directory: web
+        run: |
+          set -euo pipefail
+          out=$( (npx biome lint . --max-diagnostics=5000) 2>&1 || true )
+          count=$(echo "$out" | grep -oE 'Found [0-9]+ errors' | head -n1 | grep -oE '[0-9]+')
+          base=$(head -n1 lint-baseline.txt)
+          echo "biome lint errors: ${count} (baseline ${base})"
+          if [ "${count:-0}" -gt "$base" ]; then
+            echo "::error::lint 错误数 ${count} 超过基线 ${base}——只许修，不许增"
+            exit 1
+          fi
       # build:static 已覆盖 TS 类型检查与静态导出验证。
       - name: Build (static export)
         run: npm run build:static

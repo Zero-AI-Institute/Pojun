@@ -10,7 +10,7 @@ import (
 )
 
 func TestTaskCredentialCRUDAndSecretRedaction(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}

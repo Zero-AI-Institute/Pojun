@@ -15,7 +15,7 @@ import (
 
 // 诊断包 v2 必须能真正导出 findings（v1 的 COALESCE(bigint,”) 会让它恒为 []）。
 func TestDiagnosticsV2IncludesFindingsAndEntities(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skip("no test database configured")
 	}
@@ -81,7 +81,7 @@ func TestDiagnosticsV2IncludesFindingsAndEntities(t *testing.T) {
 
 // v0.8：诊断包不再脱敏，代理设置按全量导出（用户明确要求全量诊断）。
 func TestDiagSettingsMasksProxyCredentials(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skip("no test database configured")
 	}
@@ -104,7 +104,7 @@ func TestDiagSettingsMasksProxyCredentials(t *testing.T) {
 
 // 导出的 zip 必须真的包含 findings/manifest，且 manifest 标注每节状态。
 func TestDiagnosticsExportZip(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skip("no test database configured")
 	}
@@ -138,7 +138,7 @@ func TestDiagnosticsExportZip(t *testing.T) {
 // 管理面加固配置（Host 清单/前缀）与 TOTP 状态不得进入诊断包：
 // Host 清单是部署拓扑，TOTP 种子/恢复码是登录凭据。
 func TestDiagnosticsExcludeAdminHardeningAndMFA(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skip("no test database configured")
 	}

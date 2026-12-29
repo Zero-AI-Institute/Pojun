@@ -243,6 +243,10 @@ func (c *Compactor) maintain(ts *db.ExplorationStore) (round int64, uncompressed
 // minor folds the not-yet-covered eligible-cold set into new digest segments
 // (tiered append, §5). Existing digests are untouched.
 func (c *Compactor) minor(ctx context.Context, ts *db.ExplorationStore) {
+	// 压缩守卫（批次三 A3）：健康降级暂停期内整轮跳过（上游过载时压缩让路 worker）。
+	if ok, _, _ := compGuard.attemptAllowed(); !ok {
+		return
+	}
 	round, err := ts.RoundNo()
 	if err != nil {
 		return
@@ -294,6 +298,10 @@ func (c *Compactor) minor(ctx context.Context, ts *db.ExplorationStore) {
 // new/changed blocks are compressed afresh. This is where tiered fragments of one
 // direction merge and where "later became connected" blocks unify (§5.2).
 func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) {
+	// 压缩守卫（批次三 A3）：健康降级暂停期内整轮跳过。
+	if ok, _, _ := compGuard.attemptAllowed(); !ok {
+		return
+	}
 	round, err := ts.RoundNo()
 	if err != nil {
 		return
@@ -360,7 +368,21 @@ func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) {
 // covers set. If the block dissolves below K it is skipped.
 //
 // 返回是否成功(压缩+写 digest 都没出错),供上层做失败退避。
+// foldBlock 块级失败预算包装（批次三 A3，内部版 v0.12.78/82 取长）：同一块
+// （按 blockSignature）连续失败 3 次后 24h 内跳过——内容不变的成功块与失败块
+// 每次都重新分组重试，线上实测同一批 block 被反复重试 4300+ 条错误。skip 不算
+// 成功也不算失败——探索级 allOK 不受影响，健康记账也不把它当一次尝试结果。
 func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *coldGraph, b block, nodeByID map[int64]*db.Node, cvers map[int64]int, generation int) bool {
+	sig := blockSignature(b, cvers)
+	if ok, _ := compGuard.blockAllowed(sig); !ok {
+		return true
+	}
+	ok := c.foldBlockInner(ctx, ts, g, b, nodeByID, cvers, generation)
+	compGuard.noteBlockResult(sig, ok)
+	return ok
+}
+
+func (c *Compactor) foldBlockInner(ctx context.Context, ts *db.ExplorationStore, g *coldGraph, b block, nodeByID map[int64]*db.Node, cvers map[int64]int, generation int) bool {
 	// 超大块会被切成若干子块分别压缩(见 compressChunked 的注释:思考型模型能否
 	// 收尾取决于单次输入规模)。多段 body 拼成一段,语义与原来的一段等价。
 	bodies, err := c.compressChunked(ctx, g, b, nodeByID)
@@ -492,6 +514,8 @@ func (c *Compactor) finish(expID int64) {
 
 // recordResult 记录一轮压缩的结果:成功则清零连续失败计数,失败则累加。
 func (c *Compactor) recordResult(expID int64, ok bool) {
+	// 同时喂给全局健康降级（批次三 A3）：失败率高 → 暂停压缩让路 worker。
+	compGuard.noteAttempt(ok)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if ok {
@@ -698,6 +722,13 @@ func (c *Compactor) compress(ctx context.Context, g *coldGraph, b block, nodeByI
 		Messages:  []llm.Message{llm.UserText(buildCompressionInput(g, b, nodeByID))},
 		MaxTokens: tokens,
 	}
+	// 全局并发信号量（批次三 A3，内部版 v0.12.78 取长）：跨探索共享。之前每探索
+	// 各自 4 路子块并发，23 个任务同时压缩 ≈ 92 路打同一上游。ctx 取消按整块
+	// 失败处理，重试语义不变。
+	if err := compGuard.acquire(ctx); err != nil {
+		return "", fmt.Errorf("等待全局压缩槽位被取消: %w", err)
+	}
+	defer compGuard.release()
 	msg, stop, usage, err := c.prov.Complete(ctx, req)
 	if err != nil {
 		return "", err

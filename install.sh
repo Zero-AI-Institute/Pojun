@@ -14,8 +14,12 @@
 #
 # 幂等：重复执行 = 升级程序，保留数据（config.json / jwt.key / data / 数据库 / .env）。
 #
-# 卸载：二进制 systemctl disable --now pojun && rm -rf /opt/pojun
+# 卸载：二进制 systemctl disable --now pojun pojun-hostd && rm -rf /opt/pojun \
+#       /etc/systemd/system/pojun.service /etc/systemd/system/pojun-hostd.service \
+#       /usr/local/bin/pojun-hostd && systemctl daemon-reload
+#       （工程审查 PJ-008：旧说明漏掉 pojun-hostd 服务单元与二进制，卸载会残留）
 #       Docker   cd /opt/pojun && docker compose down -v && rm -rf /opt/pojun
+#       ⚠️ Docker 的 down -v 会连数据库卷一起删（全部任务/发现不可逆）——先备份。
 set -euo pipefail
 
 # git 消毒（蜜罐反制，issue #118）：本脚本 clone 的都是固定官方源（SecLists 等），
@@ -1346,8 +1350,8 @@ Wants=network-online.target postgresql.service
 # 于是又变成「status 显示 active (running)、实际全挂」的状态（start.sh 活着，
 # pojun 本体在崩）。这里的 StartLimit 是第二道：达到上限后单元真正进入
 # failed，运维一眼能看出服务是坏的，而不是被「running」骗过去。
-StartLimitIntervalSec=300
-StartLimitBurst=5
+StartLimitIntervalSec=600
+StartLimitBurst=4
 
 [Service]
 Type=simple
@@ -1360,6 +1364,11 @@ ExecStart=${INSTALL_DIR}/start.sh -addr ${LISTEN_ADDR} -proxy ${PROXY_ADDR}
 ${INSTALL_PROXY_ENV}
 Restart=always
 RestartSec=5
+# 递增重启间隔（systemd 254+；旧版忽略未知键，退回固定 RestartSec，无破坏性）：
+# 第 1 次重启等 5s，之后逐次倍增到 120s 封顶——数据库慢就绪/上游抖动这类
+# 「过一会儿就好」的故障不再被固定 5s 高频撞墙（内部版 v0.12.78 取长）。
+RestartSteps=5
+RestartMaxDelaySec=120
 # 资源护栏（见上方变量；MemoryHigh 触发回收，MemoryMax 到顶 OOM 杀的是本服务而不是整机）
 ${RESOURCE_LIMITS}
 # 安全加固
@@ -1627,6 +1636,9 @@ ExecStart=/usr/local/bin/pojun-hostd -socket /run/pojun/hostd.sock -socket-group
 ${INSTALL_PROXY_ENV}
 Restart=always
 RestartSec=5
+# 递增重启间隔（同主服务单元；旧版 systemd 忽略未知键退回固定 RestartSec）。
+RestartSteps=5
+RestartMaxDelaySec=120
 # /run/pojun 由 systemd 建好并随停止清理;socket 本身被助手下调成 0660 root:${RUN_USER}
 RuntimeDirectory=pojun
 RuntimeDirectoryMode=0755

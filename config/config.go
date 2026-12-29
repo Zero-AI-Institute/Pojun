@@ -205,6 +205,11 @@ func PostgresDSN() (dsn, source string, err error) {
 	if v := strings.TrimSpace(os.Getenv("POJUN_PG_DSN")); v != "" {
 		return v, "环境变量 POJUN_PG_DSN", nil
 	}
+	// 测试进程哨兵（工程审查 PJ-001）：TestMain 在两个 DSN env 都未设置时置位，
+	// 禁止测试经 config.json 静默连上运行时业务库。
+	if os.Getenv("POJUN_TEST_NO_CONFIG_DSN") == "1" {
+		return "", "", fmt.Errorf("测试未配置独立数据库（工程审查 PJ-001）：请设置 POJUN_TEST_PG_DSN（推荐）或 POJUN_PG_DSN；测试进程不允许回退到 config.json")
+	}
 	db := Load().Database
 	if d := strings.TrimSpace(db.DSN); d != "" {
 		return d, "配置文件 " + Path() + " (database.dsn)", nil
@@ -213,6 +218,20 @@ func PostgresDSN() (dsn, source string, err error) {
 		return db.buildDSN(), "配置文件 " + Path() + " (database 字段)", nil
 	}
 	return "", "", fmt.Errorf("未找到数据库配置：环境变量 POJUN_PG_DSN 未设置，且配置文件 %s 未提供 database（dsn 或 host/user/dbname）。请创建该配置文件或设置环境变量后重试", Path())
+}
+
+// TestPostgresDSN 仅供 *_test.go 使用（工程审查 PJ-001 整改）：只认
+// POJUN_TEST_PG_DSN（推荐）与 POJUN_PG_DSN 两个环境变量，绝不回退到
+// config.json——否则测试会静默连上运行时业务库（开发/生产同机部署时等于拿
+// 真实业务数据当测试靶）。两者都未设置时返回错误，由调用方 skip。
+func TestPostgresDSN() (dsn, source string, err error) {
+	if v := strings.TrimSpace(os.Getenv("POJUN_TEST_PG_DSN")); v != "" {
+		return v, "环境变量 POJUN_TEST_PG_DSN", nil
+	}
+	if v := strings.TrimSpace(os.Getenv("POJUN_PG_DSN")); v != "" {
+		return v, "环境变量 POJUN_PG_DSN", nil
+	}
+	return "", "", fmt.Errorf("测试需要独立数据库：请设置 POJUN_TEST_PG_DSN（推荐）或 POJUN_PG_DSN；测试不允许回退到 config.json（工程审查 PJ-001）")
 }
 
 func (d Database) buildDSN() string {

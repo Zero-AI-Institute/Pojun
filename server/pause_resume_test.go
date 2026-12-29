@@ -25,7 +25,7 @@ func TestResumeResetsAutopilotStallBaseline(t *testing.T) {
 
 // 恢复时按暂停时长顺延 deadline_at，并把 paused_at 清空。
 func TestResumeExtendsDeadlineByPausedDuration(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}

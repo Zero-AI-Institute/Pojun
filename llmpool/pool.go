@@ -110,7 +110,7 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 					_ = yield(ev, err) // 终态错误交付调用方收尾
 					return
 				}
-				if !streamEventCommitsOutput(ev) {
+				if !StreamEventCommitsOutput(ev) {
 					pending = append(pending, ev)
 					continue
 				}
@@ -155,12 +155,12 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 	}
 }
 
-// streamEventCommitsOutput mirrors server.streamEventCommitsOutput: thinking /
-// lifecycle events are buffered until a visible text delta or tool-using output
-// commits the response. Keeping the same rule here makes pool failover safe for
-// errors that happen after an SSE stream has started but before any user-visible
-// content was delivered.
-func streamEventCommitsOutput(event llm.StreamEvent) bool {
+// StreamEventCommitsOutput 判定一个流事件是否「已向调用方提交产出」：thinking /
+// lifecycle 事件只是缓冲，正文增量或工具调用才算提交（v0.4.96：思考增量丢失可
+// 重生成，重放无害；thinking 后断流仍可安全重放）。这是池级 failover 与
+// server/task_llm 任务链 failover 共用的唯一判定——两处语义必须一致，历史上曾
+// 双份手工镜像（工程审查 N-ARCH-1 收编为单一实现）。
+func StreamEventCommitsOutput(event llm.StreamEvent) bool {
 	switch event.Type {
 	case llm.SETextDelta, llm.SEToolInputJSON:
 		return event.Text != ""

@@ -16,7 +16,7 @@ import (
 // 已签发的 7 天 token；「吊销当前会话」按 jti 精确失效不牵连其他设备。
 func newRevokeTestServer(t *testing.T) (*Server, *db.DB) {
 	t.Helper()
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}

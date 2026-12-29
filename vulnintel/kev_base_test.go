@@ -29,13 +29,23 @@ func TestFetchKEVUsesCisaHostNotNvdBase(t *testing.T) {
 	}
 	_, _ = prod.FetchKEV(context.Background())
 
-	if len(requested) != 1 {
-		t.Fatalf("expected exactly one request, got %v", requested)
+	if len(requested) != 2 {
+		t.Fatalf("expected [cisa.gov, github mirror], got %v", requested)
 	}
 	if !strings.HasPrefix(requested[0], "https://www.cisa.gov/") {
 		t.Fatalf("KEV must hit cisa.gov, got %s", requested[0])
 	}
 	if !strings.HasSuffix(requested[0], "/sites/default/files/feeds/known_exploited_vulnerabilities.json") {
 		t.Fatalf("unexpected KEV path: %s", requested[0])
+	}
+	// PR #171 起，cisa.gov 失败（Akamai 按地区 403 等）时回退官方 GitHub 镜像；
+	// 任何请求都不允许落到 NVD base（本测试的原始意图）。
+	if requested[1] != "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json" {
+		t.Fatalf("fallback should hit the official GitHub mirror, got %s", requested[1])
+	}
+	for _, u := range requested {
+		if strings.Contains(u, "services.nvd.nist.gov") {
+			t.Fatalf("KEV must never hit the NVD base, got %s", u)
+		}
 	}
 }

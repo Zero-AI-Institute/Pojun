@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -106,6 +107,11 @@ type Config struct {
 	// Retry 是该配置解析后的重试参数(profile 覆盖 → 全局策略 → 内置默认,由
 	// server 侧解析)。三层的含义见 RetryConfig;零值 = 完全沿用内置默认。
 	Retry RetryConfig
+	// TestTimeoutSeconds 是「测试连接」类单发调用的墙钟上限（v0.12.93 取长，
+	// 工程审查 P1-3）。0 = 默认 60s；本地慢模型（冷加载/排队/长思考）可调大。
+	// 运行时单发路径（provider.Complete 的上层 ctx）不受它影响——它只服务
+	// TestConnection 及同口径的探测调用。
+	TestTimeoutSeconds int
 	// Vision 是该 profile 解析后的图片输入能力:true=请求保留 image 块,false=
 	// 请求前把图片换成文本占位。由 llmpresets 按「用户三态 > 探测缓存 > 预设 >
 	// 模型名启发 > 默认关」计算;零值 false = 旧行为(纯文本,逐字节不变)。
@@ -452,9 +458,17 @@ type quotaAwareTransport struct {
 	headerTimeout time.Duration
 }
 
-func (t quotaAwareTransport) responseHeaderTimeout() time.Duration {
+// responseHeaderTimeoutFor 决定本次请求是否启用响应头看门狗及其时长。
+// 非流式请求（stream:false，走 Provider.Complete）的响应头要等整段生成完成
+// 才返回——给它套首包看门狗等于给慢本地模型的总生成时间设上限，是「模型还在
+// 响应就被中断」的直接根因之一；这类请求由上层 ctx（任务 deadline/agent 墙钟）
+// 兜底。流式请求保持首包保护。headerTimeout>0 是测试注入值，不做流式判断。
+func (t quotaAwareTransport) responseHeaderTimeoutFor(req *http.Request) time.Duration {
 	if t.headerTimeout > 0 {
 		return t.headerTimeout
+	}
+	if !requestIsStreaming(req) {
+		return 0
 	}
 	return llmResponseHeaderTimeout()
 }
@@ -502,7 +516,7 @@ func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error
 		headerTimeout time.Duration
 		headerFired   atomic.Bool
 	)
-	if d := t.responseHeaderTimeout(); d > 0 {
+	if d := t.responseHeaderTimeoutFor(req); d > 0 {
 		headerTimeout = d
 		var ctx context.Context
 		ctx, headerCancel = context.WithCancel(req.Context())
@@ -745,10 +759,86 @@ func sanitizeUserAgent(s string) string {
 // （内部版 v0.12.70 取长，批七 A6。）
 var errLLMResponseHeaderTimeout = errors.New("llm response header timeout")
 
-// llmResponseHeaderTimeout reuses the stream idle watchdog setting so operators
-// have one knob. 0/negative disables both.
+// v0.12.93 取长（工程审查 P1-3）超时分相，对应环境变量
+// POJUN_LLM_RESPONSE_HEADER_SECONDS：响应头等待与流空闲是两个不同阶段——
+// 本地慢模型（vLLM/Ollama 冷加载、排队、长思考）首字节可能超过流空闲阈值，
+// 但字节一旦开始流动就完全健康；把两把尺子合并成一把（旧实现
+// llmResponseHeaderTimeout==defaultStreamIdleTimeout）会把「模型还在正常生成」
+// 误判成超时。流式请求：SSE 先回 200 再逐 token 推送，首包保护靠这个键；
+// 非流式请求（stream:false）：响应头=整段生成完成才返回，套这个看门狗等于给
+// 慢模型的总生成时间设上限——非流式不启用响应头看门狗，由上层 ctx（任务
+// deadline / agent run 墙钟）兜底。
+const (
+	defaultResponseHeaderTimeoutSec = 300
+	minResponseHeaderTimeoutSec     = 10
+	maxResponseHeaderTimeoutSec     = 7200
+)
+
+// responseHeaderOverride 是「首包响应头超时」的运行时值（预留设置页接线）：
+// 0=未设置（按环境变量/默认）；-1=关闭首包看门狗（不推荐，上游可无限挂起）；>0=秒数。
+var responseHeaderOverride atomic.Int64
+
+// SetResponseHeaderSeconds 由 server 在启动与保存设置时调用。环境变量
+// POJUN_LLM_RESPONSE_HEADER_SECONDS 仍然优先——它是运维应急开关。
+func SetResponseHeaderSeconds(v int) {
+	if v < 0 {
+		v = -1
+	} else if v > 0 && v < minResponseHeaderTimeoutSec {
+		v = minResponseHeaderTimeoutSec
+	}
+	responseHeaderOverride.Store(int64(v))
+}
+
+// llmResponseHeaderTimeout 返回「HTTP 响应头到达前」的等待上限（v0.12.93 起与
+// 流空闲分离）。流式默认 300s：推理模型思考较久、本地模型冷加载排队，但 SSE
+// 网关先发头再推流。非流式请求不启用（见 requestIsStreaming）；-1/<=0 关闭该层。
 func llmResponseHeaderTimeout() time.Duration {
-	return defaultStreamIdleTimeout
+	if v := strings.TrimSpace(os.Getenv("POJUN_LLM_RESPONSE_HEADER_SECONDS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			if n <= 0 {
+				return 0
+			}
+			if n >= minResponseHeaderTimeoutSec && n <= maxResponseHeaderTimeoutSec {
+				return time.Duration(n) * time.Second
+			}
+		}
+	}
+	if n := responseHeaderOverride.Load(); n != 0 {
+		if n < 0 {
+			return 0
+		}
+		return time.Duration(n) * time.Second
+	}
+	return defaultResponseHeaderTimeoutSec * time.Second
+}
+
+// requestIsStreaming 判断一个出站 LLM 请求是否为流式（SSE）。norma 的三种格式
+// 都在请求 JSON 里显式编码 "stream": true/false；SDK 的建连/空响应重试会经
+// req.GetBody 重建请求，本函数每次都从 GetBody 重新读，不改写请求。
+// 读不到/解析失败时按流式处理（保守：保留看门狗保护）。
+func requestIsStreaming(req *http.Request) bool {
+	if req == nil || req.GetBody == nil {
+		return true
+	}
+	rc, err := req.GetBody()
+	if err != nil {
+		return true
+	}
+	defer rc.Close()
+	raw, err := io.ReadAll(io.LimitReader(rc, 1<<20))
+	if err != nil || len(raw) == 0 {
+		return true
+	}
+	var probe struct {
+		Stream *bool `json:"stream"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return true
+	}
+	if probe.Stream == nil {
+		return true
+	}
+	return *probe.Stream
 }
 
 // cancelOnCloseBody releases the per-request header-watchdog context when the
@@ -765,7 +855,6 @@ func (b *cancelOnCloseBody) Close() error {
 	}
 	return err
 }
-
 
 // logTestConnection prints the raw HTTP status code(s) and response body of a
 // connection test to the server log, so "点击测试" leaves a diagnosable trail of
@@ -815,7 +904,17 @@ func TestConnection(ctx context.Context, c Config) (time.Duration, string, error
 	if err != nil {
 		return 0, "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// 连接测试的墙钟由配置驱动（Config.TestTimeoutSeconds，工程审查 P1-3，
+	// 默认 60s；本地慢模型冷加载/排队超过旧写死的 30s 时「模型还在生成」却被
+	// 掐断，保存页显示红色「测试失败」，与运行时行为不一致）。
+	timeout := time.Duration(c.TestTimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < timeout {
+		timeout = time.Until(deadline) // 调用方已给更紧的预算时尊重它
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	// 抓取原始 wire 报文:连接测试最需要看到的就是网关到底回了什么(状态码+响应体),
 	// 而 norma 把响应解码成 StreamEvent 后这些就没了。quotaAwareTransport 会在

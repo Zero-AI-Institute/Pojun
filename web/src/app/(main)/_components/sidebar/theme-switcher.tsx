@@ -1,5 +1,8 @@
 "use client";
 
+import { toast } from "sonner";
+import { tfNow } from "@/lib/i18n/now";
+
 import { Monitor, Moon, Sun } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -16,8 +19,11 @@ export function ThemeSwitcher() {
     const currentIndex = THEME_CYCLE.indexOf(themeMode);
     const nextTheme = THEME_CYCLE[(currentIndex + 1) % THEME_CYCLE.length];
 
-    setThemeMode(nextTheme);
-    void persistPreference("theme_mode", nextTheme);
+    // 工程审查 P2（内部版取长）：先落库成功再提交本地状态，失败 toast 并
+    // 保持旧偏好——此前乐观提交 + fire-and-forget，保存失败会静默丢偏好。
+    void persistPreference("theme_mode", nextTheme)
+      .then(() => setThemeMode(nextTheme))
+      .catch(() => toast.error(tfNow("common.saveFailed", "保存失败")));
   };
 
   return (

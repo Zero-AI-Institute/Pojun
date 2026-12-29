@@ -1374,6 +1374,8 @@ export interface Settings {
   compactor_profile_id?: number;
   // 任务并发上限:同时「运行中」的任务数上限。关闭=不限;开启后新建任务超限则排队,有空位自动启动。
   task_concurrency_enabled?: boolean; // 默认 false
+  engine_aimd?: boolean; // AIMD 自适应并发（压力降档，默认开）
+  intent_stall_minutes?: number; // 意图停滞看门狗阈值（0=关，默认 120）
   task_concurrency_limit?: number; // 开启后默认 5
   // 任务自动收尾（v0.5.0）：连续无新增 / 覆盖率达标 / 最大规划轮数。
   auto_finish_enabled?: boolean; // 默认 true
@@ -3132,7 +3134,8 @@ export interface ResourceSettings {
 /** 生效值：与计划分开，因为显式 workers / 任务并发设置优先于计划。 */
 export interface ResourceEffective {
   workers?: number;
-  task_concurrency_enabled?: boolean;
+  engine_aimd?: boolean;
+  intent_stall_minutes?: number;  task_concurrency_enabled?: boolean;
   task_concurrency_limit?: number;
   job_gate?: boolean;
   scanner_scale?: number;

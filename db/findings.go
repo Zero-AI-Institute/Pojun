@@ -766,6 +766,37 @@ func (d *DB) DeleteFindingsByTask(taskID int64) (int64, error) {
 	return res.RowsAffected()
 }
 
+// ExcludedFindingNodeIDs returns the exploration node ids of findings whose
+// triage status is in statuses for taskID. Used by the task report preview to
+// exclude merged/false-positive/ignored/risk-accepted records the same way
+// export does（工程审查 P1-1，内部版 v0.12.83 取长）.
+func (d *DB) ExcludedFindingNodeIDs(taskID int64, statuses []string) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	if d == nil || taskID <= 0 || len(statuses) == 0 {
+		return out, nil
+	}
+	ph := make([]string, len(statuses))
+	args := []any{taskID}
+	for i, st := range statuses {
+		ph[i] = fmt.Sprintf("$%d", i+2)
+		args = append(args, st)
+	}
+	rows, err := d.Query(`SELECT node_id FROM findings
+WHERE task_id=$1 AND node_id IS NOT NULL AND status IN (`+strings.Join(ph, ",")+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // SetFindingStatus updates one finding's triage state. Returns rows affected.
 //
 // 底层 setter：只改状态、不登记推送事件。生产代码改状态请走

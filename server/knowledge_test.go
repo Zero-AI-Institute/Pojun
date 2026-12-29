@@ -14,7 +14,7 @@ import (
 
 func kbTestServer(t *testing.T) (*Server, *db.DB) {
 	t.Helper()
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skipf("no database config (%v) — skipping", err)
 	}

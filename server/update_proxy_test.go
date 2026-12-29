@@ -34,7 +34,7 @@ func TestPickUpdateProxyOrder(t *testing.T) {
 }
 
 func TestUpdateProxyInfoReadsSettingsAndEnv(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
@@ -92,7 +92,7 @@ func TestSaveUpdateProxyValidation(t *testing.T) {
 }
 
 func TestUpdateLastRunRoundTrip(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}
@@ -121,7 +121,7 @@ func TestUpdateLastRunRoundTrip(t *testing.T) {
 }
 
 func TestUpdateProxyTestUsesInjectedProbe(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err == nil {
 		if d, derr := db.Open(dsn); derr == nil {
 			defer d.Close()
@@ -261,7 +261,7 @@ func TestSaveUpdateMirrorsAndEffectiveList(t *testing.T) {
 		t.Fatalf("非 https 前缀应被拒绝: %v", err)
 	}
 
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}

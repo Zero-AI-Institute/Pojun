@@ -442,8 +442,19 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		s.goBackground(func() { newNotifier(s).Run(s.ctx) })
 		s.startCleanupWorker(s.ctx)
 		s.startTrafficRetentionWorker()
-		s.startVisionProbeBackfill()   // 视觉探测缓存：启动 20s 后为存量配置补测一次
-		s.goBackground(s.llmQuotaLoop) // LLM 额度卡片：按到期配置定时查询（只读展示）
+		s.engine.SetAIMDEnabled(s.m.pg.GetBool("engine_aimd", true)) // AIMD 开关（批次四设置接线）
+		go s.engine.startIntentStallLoop(s.ctx)                      // 意图停滞看门狗（批次三 B2）：running 意图时间维空转兜底
+		s.goBackground(func() { s.engine.runAimdLoop(s.ctx) })       // AIMD 自适应并发：恢复计时+内存水位（批次四 B1）
+		// 冷启动预热（批次四 A7）：重启后准入并发 1/4→1 线性爬升（默认 0=关闭，
+		// POJUN_BOOT_WARMUP_SECONDS 秒数可调）。公开版默认关：避免升级重启后任务
+		// 排队变慢的体验变化；长跑实例/大并发部署建议设 600。
+		if ws := bootWarmupSeconds(); ws > 0 {
+			s.engine.SetBootWarmup(time.Duration(ws) * time.Second)
+		}
+		aimdPressureNotify = s.engine.NotifyPressure // 包级压力汇入点（llmpool 等路径）
+		s.startDiagnosticsRollup(s.ctx)              // 诊断滚动快照+异常退出事故归档（批次三 B3）
+		s.startVisionProbeBackfill()                 // 视觉探测缓存：启动 20s 后为存量配置补测一次
+		s.goBackground(s.llmQuotaLoop)               // LLM 额度卡片：按到期配置定时查询（只读展示）
 		// Verify every enabled MCP at startup (connection + tools/list), recording
 		// last_ok/last_error/latency for the UI. Async so it never blocks startup.
 		s.goBackground(s.checkMCPHealthOnStartup)
@@ -521,6 +532,7 @@ func (s *Server) Shutdown() {
 // repeatedly; listener.Manager.Stop is idempotent.
 func (s *Server) Close() {
 	s.stopAllEgressResumes()
+	s.clearDiagnosticsMarker() // 正常关闭删 run.marker（批次三 B3：异常退出检测的依据）
 	if s == nil {
 		return
 	}
@@ -1002,6 +1014,17 @@ func (s *Server) chatAgentRef() *agent.ChatAgent {
 	return s.chatAgent
 }
 
+// bootWarmupSeconds 读冷启动预热时长（秒）。0=关闭（公开版默认）；
+// POJUN_BOOT_WARMUP_SECONDS 可调（内部版默认 600）。
+func bootWarmupSeconds() int {
+	if v := strings.TrimSpace(os.Getenv("POJUN_BOOT_WARMUP_SECONDS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 0
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.registerSideRoutes(mux)
@@ -1115,9 +1138,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/tasks/{id}/constraints/{cid}", s.editConstraint)    // 约束管理:修改约束
 	mux.HandleFunc("DELETE /api/tasks/{id}/constraints/{cid}", s.deleteConstraint) // 约束管理:删除约束
 	mux.HandleFunc("POST /api/tasks/{id}/control", s.control)
-	mux.HandleFunc("POST /api/tasks/{id}/finish", s.finishTaskManual)             // 人工结束任务收口（autopilot 无限循环修复，批四 P1）
-	mux.HandleFunc("POST /api/tasks/{id}/restart", s.restartTask)                 // 超时任务重启（issue #110：timeout → running 续跑）
-	mux.HandleFunc("POST /api/tasks/{id}/reopen", s.reopenTask)                   // 终态恢复续跑（批七 A11）：进度/漏洞/资产全保留，预算重置
+	mux.HandleFunc("POST /api/tasks/{id}/finish", s.finishTaskManual) // 人工结束任务收口（autopilot 无限循环修复，批四 P1）
+	mux.HandleFunc("POST /api/tasks/{id}/restart", s.restartTask)     // 超时任务重启（issue #110：timeout → running 续跑）
+	mux.HandleFunc("POST /api/tasks/{id}/reopen", s.reopenTask)
+	mux.HandleFunc("POST /api/tasks/{id}/evidence-freeze", s.taskEvidenceFreeze)  // 证据冻结清单（批次五 C1）
+	mux.HandleFunc("GET /api/tasks/{id}/delivery-gate", s.taskDeliveryGate)       // 交付门禁四项（批次五 C1）                   // 终态恢复续跑（批七 A11）：进度/漏洞/资产全保留，预算重置
 	mux.HandleFunc("POST /api/tasks/{id}/autopilot", s.taskAutopilot)             // 一键自主推进（开关 + 可选恢复）
 	mux.HandleFunc("GET /api/tasks/{id}/autopilot/events", s.taskAutopilotEvents) // 自主推进事件时间线（v0.4.68 补页面）
 	mux.HandleFunc("PUT /api/tasks/{id}/llm", s.updateTaskLLMProfiles)
@@ -1478,7 +1503,9 @@ func (s *Server) Handler() http.Handler {
 	// /api/* goes through CORS + JWT; everything else is served by the embedded
 	// frontend (public — auth is enforced client-side and on the API). With the
 	// no-embed build the webui handler just 404s (run `next dev` separately).
-	api := securityHeaders(limitRequestBody(s.requireAuth(mux)))
+	// API 统一压缩与 ETag/304（批次 A-2，内部版 v0.12.85 取长）：JSON 大响应
+	// gzip、GET 200 弱 ETag + If-None-Match 304。SSE/下载/已压缩响应透传。
+	api := withAPICompression(securityHeaders(limitRequestBody(s.requireAuth(mux))))
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
 	// Register the exact /api path too: otherwise ServeMux answers it with a
@@ -3931,7 +3958,12 @@ func (s *Server) streamLogs(w http.ResponseWriter, r *http.Request) {
 
 	ch, unsub := logSink.subscribe()
 	defer unsub()
+	loc := currentUILocale()
 	send := func(l LogLine) {
+		// SSE 不过 writeJSON：日志行文本按实例语言单独本地化（与 /api/logs 一致）。
+		if loc != "zh-CN" && hasHanFast([]byte(l.Text)) {
+			l.Text = i18n.LocalizeZh(loc, l.Text)
+		}
 		b, _ := json.Marshal(l)
 		fmt.Fprintf(w, "data: %s\n\n", b)
 		flusher.Flush()
@@ -4296,6 +4328,9 @@ func (s *Server) settingsPayload() map[string]any {
 		"auto_resume_on_restart":        s.m.pg.GetBool(settingAutoResumeRestart, true),
 		"traffic_mode":                  s.m.TrafficMode(),
 		"traffic_retention_days":        s.trafficRetentionDays(),
+		"storage_ledger_keep_days":      s.ledgerKeepDays(),
+		"intent_stall_minutes":          s.engine.intentStallMinutes(),
+		"engine_aimd":                   s.m.pg.GetBool("engine_aimd", true),
 		"traffic_evidence_window_hours": s.trafficEvidenceHours(),
 		"traffic_evidence_max_gb":       s.trafficEvidenceMaxGB(),
 		"ui_locale":                     s.uiLocale(),
@@ -4525,6 +4560,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		// 工具读取展示给 agent)。null=不改,空串=清空。
 		EgressHint    *string `json:"egress_hint"`
 		EgressPortMap *string `json:"egress_port_map"`
+		// 账本三表保留天数（工程审查批次一 A2）：0=关闭，1–3650 天，默认 14。
+		StorageLedgerKeep *int `json:"storage_ledger_keep_days"`
+		// 意图停滞看门狗阈值（工程审查批次三 B2）：0=关闭；1–1440 分钟，默认 120。
+		IntentStallMinutes *int `json:"intent_stall_minutes"`
+		// AIMD 自适应并发开关（批次四 B1 设置接线）：默认开；关闭时系数恒 1.0。
+		EngineAIMD *bool `json:"engine_aimd"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
@@ -5021,6 +5062,38 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// 账本三表保留天数（工程审查批次一 A2）：-1 不允许；0=关闭；1–3650 天。
+	if req.StorageLedgerKeep != nil {
+		days := *req.StorageLedgerKeep
+		if days < 0 || days > 3650 {
+			writeErr(w, 400, "storage_ledger_keep_days 必须在 0-3650 之间（0=关闭）")
+			return
+		}
+		if err := s.m.pg.SetSetting(settingStorageLedgerKeep, strconv.Itoa(days)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	// 意图停滞看门狗阈值（工程审查批次三 B2）：0=关闭；1–1440 分钟，默认 120。
+	if req.IntentStallMinutes != nil {
+		mins := *req.IntentStallMinutes
+		if mins < 0 || mins > 1440 {
+			writeErr(w, 400, "intent_stall_minutes 必须在 0-1440 之间（0=关闭）")
+			return
+		}
+		if err := s.m.pg.SetSetting(settingIntentStallMinutes, strconv.Itoa(mins)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
+	// AIMD 自适应并发开关（批次四 B1 设置接线）：关闭时系数恒 1.0（行为与无 AIMD 相同）。
+	if req.EngineAIMD != nil {
+		if err := s.m.pg.SetBool("engine_aimd", *req.EngineAIMD); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		s.engine.SetAIMDEnabled(*req.EngineAIMD)
+	}
 	for _, item := range []struct {
 		key   string
 		value *int
@@ -5435,8 +5508,23 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	findings, _ := t.Store.ListByKind(db.KindFinding, 1000) // 纯漏洞（事实是独立的 KindFact，不进报告）
-	counts := map[string]int{}
+	// 预览与导出/发现页口径一致（工程审查 P1-1，内部版 v0.12.83 取长）：剔除
+	// duplicate/false_positive/ignored/risk_accepted——旧实现直接渲染全部 finding
+	// 节点，把已合并的 duplicate 也列进报告，摘要「确认发现」比发现页/导出多出
+	// 已合并记录。
 	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
+	if taskID > 0 {
+		if excluded, err := s.m.pg.ExcludedFindingNodeIDs(taskID, exportExcludeStatuses); err == nil && len(excluded) > 0 {
+			active := findings[:0]
+			for _, n := range findings {
+				if n != nil && !excluded[n.ID] {
+					active = append(active, n)
+				}
+			}
+			findings = active
+		}
+	}
+	counts := map[string]int{}
 	for _, ty := range []string{"root_domain", "ip", "subdomain", "app", "service", "endpoint"} {
 		// 只统计本任务资产；全局计数会让多任务部署的报告数字串味
 		// （内部版 v0.10.25 同款修复）。

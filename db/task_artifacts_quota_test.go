@@ -7,7 +7,7 @@ import (
 
 // #45/#50：附件限额可由 settings 覆盖（默认 300/500MB），删除按 task_id 收口。
 func TestArtifactQuotaSettingsOverride(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}
@@ -51,7 +51,7 @@ func TestArtifactQuotaSettingsOverride(t *testing.T) {
 }
 
 func TestDeleteTaskArtifactScopedToTask(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}

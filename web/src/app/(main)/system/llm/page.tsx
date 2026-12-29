@@ -450,11 +450,13 @@ export default function LLMPage() {
       </div>
 
       <Tabs defaultValue="profiles" className="flex-1">
-        <TabsList>
-          <TabsTrigger value="profiles">{t("llm.tabProfiles")}</TabsTrigger>
-          <TabsTrigger value="retry">{t("llm.tabRetry")}</TabsTrigger>
-          <TabsTrigger value="quota">{t("llm.tabQuota")}</TabsTrigger>
-        </TabsList>
+        <div className="max-w-full overflow-x-auto [scrollbar-width:none]">
+          <TabsList>
+            <TabsTrigger value="profiles">{t("llm.tabProfiles")}</TabsTrigger>
+            <TabsTrigger value="retry">{t("llm.tabRetry")}</TabsTrigger>
+            <TabsTrigger value="quota">{t("llm.tabQuota")}</TabsTrigger>
+          </TabsList>
+        </div>
 
         <TabsContent value="profiles" className="mt-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">

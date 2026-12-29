@@ -94,6 +94,13 @@ func DSN() (dsn, source string, err error) {
 	return config.PostgresDSN()
 }
 
+// TestDSN 供 *_test.go 使用（工程审查 PJ-001 整改）：与 DSN 的唯一区别是**绝不
+// 读取 config.json**——运行时业务配置不得被测试静默复用。测试代码统一走这里；
+// 优先级 POJUN_TEST_PG_DSN > POJUN_PG_DSN。
+func TestDSN() (dsn, source string, err error) {
+	return config.TestPostgresDSN()
+}
+
 // DB wraps the shared *sql.DB. PG handles its own connection pool + concurrency
 // (MVCC), so unlike the old SQLite store there is no process-wide write mutex.
 type DB struct {

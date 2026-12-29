@@ -188,6 +188,57 @@ function getToken(): string | null {
   return localStorage.getItem("pojun_token");
 }
 
+// ── GET 响应 ETag 内存缓存 ───────────────────────────────────────────────
+// 服务端 /api JSON 响应带弱 ETag（server/api_compress.go，批次 A-2）。轮询请求带
+// If-None-Match，命中时后端返回 304（无 body）。缓存只在当前页面内存中，
+// 不落浏览器 HTTP 缓存（securityHeaders 仍为 no-store），token 变化即清空。
+type HttpETagEntry = { etag: string; text: string };
+const HTTP_ETAG_MAX_ENTRIES = 96;
+const HTTP_ETAG_MAX_CHARS = 8 * 1024 * 1024;
+const HTTP_ETAG_ENTRY_MAX_CHARS = 4 * 1024 * 1024;
+const httpETagCache = new Map<string, HttpETagEntry>();
+let httpETagCacheChars = 0;
+let httpETagToken = "";
+let httpETagTokenInit = false;
+
+function clearHttpETagCache(): void {
+  httpETagCache.clear();
+  httpETagCacheChars = 0;
+}
+
+function syncHttpETagToken(token: string | null): void {
+  const current = token ?? "";
+  if (!httpETagTokenInit || current !== httpETagToken) {
+    httpETagTokenInit = true;
+    httpETagToken = current;
+    clearHttpETagCache();
+  }
+}
+
+const httpETagKey = (path: string): string => path;
+
+function getHttpETag(key: string): HttpETagEntry | undefined {
+  return httpETagCache.get(key);
+}
+
+function putHttpETag(key: string, etag: string, text: string): void {
+  if (text.length > HTTP_ETAG_ENTRY_MAX_CHARS) return;
+  const old = httpETagCache.get(key);
+  if (old) {
+    httpETagCacheChars -= old.text.length;
+    httpETagCache.delete(key);
+  }
+  httpETagCache.set(key, { etag, text });
+  httpETagCacheChars += text.length;
+  while (httpETagCache.size > HTTP_ETAG_MAX_ENTRIES || httpETagCacheChars > HTTP_ETAG_MAX_CHARS) {
+    const oldest = httpETagCache.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    const entry = httpETagCache.get(oldest);
+    httpETagCache.delete(oldest);
+    if (entry) httpETagCacheChars -= entry.text.length;
+  }
+}
+
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
   // Mock handler 按需加载:handler 静态引着 242KB 的 demo 数据集(data.ts),无条件
   // import 会把它拖进首屏主包——生产构建(NEXT_PUBLIC_MOCK 未设)白白付出体积。
@@ -197,11 +248,17 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
     return mockHandle<T>(init?.method ?? "GET", path, init?.body ?? null);
   }
   const token = getToken();
+  syncHttpETagToken(token);
+  const method = init?.method ?? "GET";
+  const cacheable = method === "GET";
+  const cacheKey = httpETagKey(path);
+  const cached = cacheable ? getHttpETag(cacheKey) : undefined;
   const r = await fetch(withBase(`/api${path}`), {
     ...init,
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(cached ? { "If-None-Match": cached.etag } : {}),
       ...(init?.headers as Record<string, string> | undefined),
     },
   });
@@ -228,6 +285,18 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
     // 前者的正确反应是**停止**对它的轮询，后者的正确反应是继续重试。原来只有
     // 一句 message，两者无法区分，页面只能对 404 也一直轮询下去。
     throw Object.assign(new Error(message), { status: r.status });
+  }
+  if (cacheable && r.status === 304 && cached) {
+    return JSON.parse(cached.text) as T;
+  }
+  // 成功路径捕获 ETag（批次 A-2）。
+  if (cacheable) {
+    const etag = r.headers.get("etag");
+    if (etag) {
+      const text = await r.text();
+      putHttpETag(cacheKey, etag, text);
+      return JSON.parse(text) as T;
+    }
   }
   if (r.status === 204) return undefined as T;
   return r.json();

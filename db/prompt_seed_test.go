@@ -9,7 +9,7 @@ import (
 // SeedPromptVersioned 是"提示词改进能随版本下发"的机制，规则必须精确：
 // 系统播种的可升级、用户手改的绝不覆盖。
 func TestSeedPromptVersioned(t *testing.T) {
-	dsn, _, err := DSN()
+	dsn, _, err := TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("requires POJUN_PG_DSN")
 	}

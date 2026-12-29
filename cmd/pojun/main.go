@@ -156,7 +156,10 @@ func run() int {
 
 	// MITM 代理日志与主日志分离（CONNECT ERROR 不再刷屏 journal）。
 	traffic.SetupProxyLog(*dataDir)
-	mgr, err := server.NewManager(*dataDir, *proxy)
+	// 启动期 PostgreSQL 可能晚就绪（issue #97，工程审查 P1-4，内部版 v0.12.9x 取长）：
+	// 在进程内等待临时连接失败（默认 6 分钟，POJUN_DB_WAIT_SECONDS 可调），
+	// 避免 start.sh 连续崩溃被 systemd 置 failed；坏配置/认证错误仍立即失败。
+	mgr, err := openManagerWithStartupWait(*dataDir, *proxy)
 	if err != nil {
 		log.Fatalf("open stores: %v", err)
 	}

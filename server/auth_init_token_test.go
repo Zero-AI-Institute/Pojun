@@ -16,7 +16,7 @@ import (
 // 审计 B2：公网部署后、管理员完成 /setup 之前，未认证者可抢占 /api/auth/init
 // 接管实例。修复后 init 必须携带服务端生成的 setup token。
 func TestAuthInitRequiresSetupToken(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}

@@ -321,7 +321,22 @@ func (m *Manager) Start(ctx context.Context, yamlText, configuredBinary string, 
 		}
 		if portOpen("127.0.0.1", port, 300*time.Millisecond) {
 			// 端口开了还不算可用：经它请求一次，确认规则/节点至少有一条能出网。
-			if probeErr := probeViaHTTPProxy(ctx, fmt.Sprintf("http://127.0.0.1:%d", port)); probeErr != nil {
+			// v0.12.78 取长（批次一 B7）：mixed-port 已监听 ≠ url-test 组已出结果。
+			// 首次启动偶发探测失败（节点还没就绪），旧实现只记 lastErr——用户看到
+			// 「出口探测失败」但手动再启动一次就好。在启动窗口内重试到成功或到点。
+			probeAddr := fmt.Sprintf("http://127.0.0.1:%d", port)
+			var probeErr error
+			for {
+				probeErr = probeViaHTTPProxy(ctx, probeAddr)
+				if probeErr == nil {
+					break
+				}
+				if time.Now().Add(800 * time.Millisecond).After(deadline) {
+					break
+				}
+				time.Sleep(800 * time.Millisecond)
+			}
+			if probeErr != nil {
 				m.mu.Lock()
 				m.lastErr = "mixed-port 已监听，但出口探测失败: " + probeErr.Error()
 				m.mu.Unlock()
@@ -817,6 +832,27 @@ func ParseMirrors(raw string) []string {
 	return out
 }
 
+// cpuSupportsAVX2 可测试挂点：linux 上读 /proc/cpuinfo 的 avx2 标志。
+// v0.12.78 取长（批次一 B7）：mihomo 的通用发布包要求 AVX2，无 AVX2 的机器
+// 启动即 illegal instruction，只能手工换 compatible 版。
+func detectCPUAVX2() bool {
+	if runtime.GOOS != "linux" {
+		return true // 非 linux 的构建差异不同，沿用旧选择
+	}
+	data, err := os.ReadFile("/proc/cpuinfo")
+	if err != nil {
+		return true // 读不到不改变默认选择（选通用包）
+	}
+	return strings.Contains(string(data), " avx2")
+}
+
+var cpuSupportsAVX2 = detectCPUAVX2
+
+// preferCompatibleBuild 可测试挂点：linux 且 CPU 无 AVX2 时优先 compatible 包。
+var preferCompatibleBuild = func() bool {
+	return runtime.GOOS == "linux" && !cpuSupportsAVX2()
+}
+
 func pickAsset(assets []releaseAsset) (out releaseAsset) {
 	osName := runtime.GOOS
 	arch := runtime.GOARCH
@@ -835,15 +871,27 @@ func pickAsset(assets []releaseAsset) (out releaseAsset) {
 			continue
 		}
 		score := 50
-		switch {
-		case generic.MatchString(name):
-			score = 100
-		case strings.Contains(name, "compatible"):
-			score = 10
-		case strings.Contains(name, "-go1"):
-			score = 30
-		case strings.Contains(name, "-v1-"), strings.Contains(name, "-v2-"), strings.Contains(name, "-v3-"):
-			score = 40
+		preferCompat := preferCompatibleBuild()
+		if preferCompat {
+			// v0.12.78 取长：无 AVX2 的机器反过来——通用发布包要求 AVX2 才能跑，
+			// 优先 compatible（线上反馈 2× Xeon E5-2660 启动即 illegal instruction）。
+			switch {
+			case strings.Contains(name, "compatible"):
+				score = 100
+			case generic.MatchString(name):
+				score = 40
+			}
+		} else {
+			switch {
+			case generic.MatchString(name):
+				score = 100
+			case strings.Contains(name, "compatible"):
+				score = 10
+			case strings.Contains(name, "-go1"):
+				score = 30
+			case strings.Contains(name, "-v1-"), strings.Contains(name, "-v2-"), strings.Contains(name, "-v3-"):
+				score = 40
+			}
 		}
 		if score > bestScore {
 			bestScore = score

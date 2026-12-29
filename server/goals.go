@@ -171,7 +171,8 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 	wasPaused := lifecycle.Paused || s.engine.IsPaused(t.ID)
 	wasQueued := lifecycle.Queued
 	engineWasPaused := s.engine.IsPaused(t.ID)
-	enabled, limit := s.m.ConcurrencyLimit()
+		// AIMD/预热叠乘（批次四 B1/A7）：压力降档只压新准入，在跑任务不受影响。
+	enabled, limit := s.effectiveConcurrencyLimit(t)
 	ready := s.engine.ReadyFor(t)
 
 	// Work added to a task that is already admitted only needs a wake-up. This
@@ -307,10 +308,28 @@ func (s *Server) startAdmittedTask(t *Task, mode string) {
 	s.engine.startDeadlineCoordinator(s.ctx, t)
 }
 
+// effectiveConcurrencyLimit 把 AIMD 系数与冷启动预热叠乘到任务准入上限
+// （批次四 B1/A7）。系数 1.0 时与 ConcurrencyLimit 完全一致。
+func (s *Server) effectiveConcurrencyLimit(t *Task) (bool, int) {
+	enabled, limit := s.m.ConcurrencyLimit()
+	if !enabled {
+		return false, 0
+	}
+	scale := s.engine.admissionScale()
+	eff := int(float64(limit) * scale)
+	if eff < 1 {
+		eff = 1
+	}
+	if eff > limit {
+		eff = limit
+	}
+	return true, eff
+}
+
 func (s *Server) reconcileConcurrency() {
 	s.concMu.Lock()
 	defer s.concMu.Unlock()
-	enabled, limit := s.m.ConcurrencyLimit()
+	enabled, limit := s.effectiveConcurrencyLimit(nil)
 
 	// A task whose provider chain becomes unavailable cannot do useful work and
 	// must not reserve a limited running slot forever. Park it persistently so a

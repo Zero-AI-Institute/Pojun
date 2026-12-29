@@ -21,7 +21,7 @@ func TestHostFixFirstMessage(t *testing.T) {
 // TestHostFixConversationIdempotent：全局 hostfix 会话跨打开复用一条线程
 // （origin=hostenv、task_id NULL）。
 func TestHostFixConversationIdempotent(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}

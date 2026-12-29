@@ -224,8 +224,17 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 		//   hard(真删除):物理删除该意图及"仅由它支撑"的独占子孙节点(级联到叶子),避免留下
 		//     孤立数据;共享节点、goal、任务根事实保留。
 		// 两种模式都用 cancelled 触发告知 planner(意图内容 + 删除原因),让它据此重规划。
-		if node.State != "running" && node.State != "paused" && node.State != "open" {
-			return out, fmt.Errorf("仅待领/运行中/已暂停的意图可以删除")
+		// v0.12.76 取长（工程审查批次二）：终态（exhausted/blocked/stopped）也允许
+		// 【软删】——这些终态不会再被领取，留在列表里只是噪音（用户反馈「空转意图
+		// 删不掉一直挂着」）；软删保留全部产出与血缘可审计。hard 物理删除仍限
+		// open/running/paused：终态意图可能支撑着已入库的共享 fact，级联删容易误伤。
+		// done 两种都不放开（yields 血缘）。
+		terminal := node.State == "exhausted" || node.State == "blocked" || node.State == "stopped"
+		if mode == "hard" && terminal {
+			return out, fmt.Errorf("彻底删除仅支持待领/运行中/已暂停的意图；%s 状态请用软删除（保留产出与血缘）", node.State)
+		}
+		if node.State != "running" && node.State != "paused" && node.State != "open" && !terminal {
+			return out, fmt.Errorf("仅待领/运行中/已暂停/预算耗尽/执行出错/已停止的意图可以删除")
 		}
 		reason = strings.TrimSpace(reason)
 		if reason == "" {

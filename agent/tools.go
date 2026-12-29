@@ -1789,14 +1789,16 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 
 func (t *ToolSet) retireIntent() actool.CoreTool {
 	return t.writeExpTool("retire_intent",
-		"退役【尚未开始】的排队意图（open）。当你的新事实已否定某条意图的前提时调用，例如目标被证实是死目标、"+
-			"真实业务入口已在别处定位到、或该方向已被结论排除。退役不删除证据/血缘，只置为 deleted 并记录原因，"+
-			"之后不会再被 worker 领取。正在执行的意图不能退役——先用 kill_work 终止。\n"+
+		"退役排队意图（open），以及预算耗尽/执行出错/已停止的终态意图（exhausted/blocked/stopped）。"+
+			"当你的新事实已否定某条意图的前提时调用，例如目标被证实是死目标、"+
+			"真实业务入口已在别处定位到、或该方向已被结论排除；终态意图留在 frontier 里只是噪音，退役掉清理视图。"+
+			"退役不删除证据/血缘，只置为 deleted 并记录原因，"+
+			"之后不会再被 worker 领取。正在执行的意图不能退役——先用 kill_work 终止。done（已完成）不在此列——完成态有血缘，覆盖它要走 superseded_by。\n"+
 			"护栏：每轮最多 6 条；因『重复』退役必须用 superseded_by 指明存活的替代意图（不能指向已退役的）；"+
 			"授权/合规/范围类理由会被平台拒绝（运行时校验）；例外：理由引用了平台范围闸门的真实拒绝（如 [scope_blocked]、资产被拦截规则拒绝）时按前提失效接受。"+
 			"声称『前提失效』时必须在 reason 里引用否定它的事实/finding 节点号。",
 		obj(map[string]any{
-			"ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "要退役的意图节点 id（必须是 open 状态，可多条；本轮累计最多 6 条）"},
+			"ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "要退役的意图节点 id（open 或 exhausted/blocked/stopped 状态，可多条；本轮累计最多 6 条）"},
 			"reason": str("退役原因（必填）：写清哪条事实否定了它的前提，或为什么不再需要这条方向"),
 			"superseded_by": map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
 				"description": "【因重复而退役时必填】替代它的存活意图 id（open/running/done）。禁止指向已 deleted 的意图——那会造成覆盖断链。前提失效类退役不需要填。"},
@@ -1867,6 +1869,12 @@ func (t *ToolSet) retireIntent() actool.CoreTool {
 				switch n.State {
 				case "open":
 					// 可退役
+				case "exhausted", "blocked":
+					// v0.12.76 取长（工程审查批次二）：预算耗尽/执行出错的终态也允许
+					// 退役——它们不会再被领取，留在 frontier 视图里只是噪音（用户
+					// 反馈「空转意图删不掉一直挂着」）。退役=软删，产出与血缘保留。
+					// done 仍不放开：完成态有 yields 血缘，退役它该走「superseded_by
+					// 指向替代意图」的完整语义。
 				case "running", "paused":
 					errs[key] = "正在执行：先用 kill_work 终止，再退役"
 					continue
@@ -2794,7 +2802,11 @@ type hintItem struct {
 // addOneHint 挂一条 hint 节点(active/human)到探索图,可锚定资产,返回 id。
 func (t *ToolSet) addOneHint(it hintItem) (int64, error) {
 	if len(it.TrafficRefs) > 0 && !findingTrafficBindingEnabled() {
-		return 0, fmt.Errorf("Agent 自动绑定流量已关闭，未保存携带 traffic_refs 的提示；可在系统设置开启，或仅交接文字")
+		// v0.12.78 取长（工程审查批次一 B8）：降级保存纯文本提示，丢弃
+		// traffic_refs。旧实现整条拒绝——planner 反复带 traffic_refs 写提示被挡
+		// （内部版线上 24h 230+ 次 add_hint error），战略提示整条丢失。提示文字
+		// 才是价值，流量引用只是可选的佐证锚点，丢了至少提示还在。
+		it.TrafficRefs = nil
 	}
 	if strings.TrimSpace(it.Text) == "" {
 		return 0, fmt.Errorf("text 不能为空")
@@ -3031,7 +3043,11 @@ func (t *ToolSet) addHint() actool.CoreTool {
 			ids := make([]int64, len(items))
 			errs := map[string]string{}
 			var addedTexts []string
+			refsDropped := false
 			for i, it := range items {
+				if len(it.TrafficRefs) > 0 && !findingTrafficBindingEnabled() {
+					refsDropped = true
+				}
 				id, err := t.addOneHint(it)
 				if err != nil {
 					errs[strconv.Itoa(i)] = err.Error()
@@ -3056,11 +3072,18 @@ func (t *ToolSet) addHint() actool.CoreTool {
 				if e, bad := errs["0"]; bad {
 					return actool.Errorf(e), nil
 				}
-				return actool.Text(fmt.Sprintf("hint added: %d", ids[0])), nil
+				msg := fmt.Sprintf("hint added: %d", ids[0])
+				if refsDropped {
+					msg += "（注意：Agent 自动绑定流量已关闭，traffic_refs 已丢弃，仅保存了提示文字；可在系统设置开启自动绑定）"
+				}
+				return actool.Text(msg), nil
 			}
 			out := map[string]any{"ids": ids}
 			if len(errs) > 0 {
 				out["errors"] = errs
+			}
+			if refsDropped {
+				out["warnings"] = "Agent 自动绑定流量已关闭：traffic_refs 已丢弃，提示文字已保存；可在系统设置开启自动绑定"
 			}
 			return jsonResult(out)
 		})

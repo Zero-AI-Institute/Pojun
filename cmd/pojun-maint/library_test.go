@@ -55,7 +55,7 @@ func TestLintKBPack(t *testing.T) {
 }
 
 func TestImportKBPackDefaultsDraftAndIdempotent(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skipf("no database config (%v) — skipping", err)
 	}

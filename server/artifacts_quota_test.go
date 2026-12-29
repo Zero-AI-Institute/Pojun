@@ -16,7 +16,7 @@ import (
 
 func newArtifactTestServer(t *testing.T) (*Server, *db.DB, string) {
 	t.Helper()
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil || dsn == "" {
 		t.Skip("no test database configured")
 	}

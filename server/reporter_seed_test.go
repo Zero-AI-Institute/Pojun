@@ -17,7 +17,7 @@ import (
 //
 // 修法：flag=true 时也走一遍「补齐缺失项」，已存在的部分不覆盖。
 func TestSeedReporterAgentRepairsMissingTrigger(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skipf("no database config (%v) — skipping", err)
 	}

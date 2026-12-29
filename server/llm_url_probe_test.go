@@ -238,7 +238,7 @@ func TestLLMProbeFailurePaths(t *testing.T) {
 // TestPGSaveProfileNormalizesBaseURLAndDefaults 验证保存时的地址归一与新建
 // 默认值补全；更新路径不覆盖已有值。
 func TestPGSaveProfileNormalizesBaseURLAndDefaults(t *testing.T) {
-	dsn, _, err := db.DSN()
+	dsn, _, err := db.TestDSN()
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping", err)
 	}

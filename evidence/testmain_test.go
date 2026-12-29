@@ -11,6 +11,10 @@ import (
 // Initialize an explicitly configured fresh database before taking the same
 // suite lock as db, agent and server. Hold it on one pinned connection.
 func TestMain(m *testing.M) {
+	// 工程审查 PJ-001：POJUN_TEST_PG_DSN 优先，进程内提升为 POJUN_PG_DSN。
+	if test := os.Getenv("POJUN_TEST_PG_DSN"); test != "" {
+		_ = os.Setenv("POJUN_PG_DSN", test)
+	}
 	if os.Getenv("POJUN_PG_DSN") == "" {
 		os.Exit(m.Run())
 	}

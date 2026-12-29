@@ -379,9 +379,9 @@ function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
   return null;
 }
 
-type TaskSortField = "id" | "created" | "duration" | "status";
+type TaskSortField = "id" | "created" | "duration" | "status" | "goals" | "findings";
 
-const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status"];
+const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status", "goals", "findings"];
 const TASK_SORT_PREFERENCE_KEY = "pojun_task_list_sort";
 const TASK_FILTER_PREFERENCE_KEY = "pojun_task_list_filters";
 
@@ -399,6 +399,18 @@ function taskCreatedUnix(task: Task): number {
   if (task.created_unix) return task.created_unix;
   const parsed = Date.parse(task.created_at);
   return Number.isNaN(parsed) ? 0 : Math.floor(parsed / 1000);
+}
+
+// findingSeverityWeight 漏洞严重度加权（critical=4…low=1），供漏洞列排序的
+// 二次比较（内部版 v0.12.89 取长，公开版走客户端 compareTasks）。
+function findingSeverityWeight(f?: Task["findings"]): number {
+  if (!f) return 0;
+  return (f.critical ?? 0) * 4 + (f.high ?? 0) * 3 + (f.medium ?? 0) * 2 + (f.low ?? 0);
+}
+
+function totalFindings(f?: Task["findings"]): number {
+  if (!f) return 0;
+  return (f.critical ?? 0) + (f.high ?? 0) + (f.medium ?? 0) + (f.low ?? 0);
 }
 
 function compareTasks(left: Task, right: Task, field: TaskSortField, direction: SortDirection, nowSec: number): number {
@@ -420,6 +432,23 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
     case "status":
       compared = (TASK_STATUS_RANK.get(left.status) ?? 0) - (TASK_STATUS_RANK.get(right.status) ?? 0);
       break;
+    case "goals": {
+      // 目标完成率交叉相乘比较（内部版 v0.12.89 取长）：无目标的任务沉底，
+      // 完成率高的在前（desc 时）。分数相同按已达成数二次排序。
+      const lm = left.goals_total ?? 0;
+      const rm = right.goals_total ?? 0;
+      const ls = lm > 0 ? (left.goals_met ?? 0) / lm : -1;
+      const rs = rm > 0 ? (right.goals_met ?? 0) / rm : -1;
+      compared = ls !== rs ? ls - rs : (left.goals_met ?? 0) - (right.goals_met ?? 0);
+      break;
+    }
+    case "findings": {
+      // 漏洞数按总数比较；严重度做二次权重（critical=4/high=3/medium=2/low=1）。
+      const lw = findingSeverityWeight(left.findings as Task["findings"]);
+      const rw = findingSeverityWeight(right.findings as Task["findings"]);
+      compared = lw !== rw ? lw - rw : totalFindings(left.findings) - totalFindings(right.findings);
+      break;
+    }
     default:
       compared = compareTaskIDs(left.id, right.id);
   }
@@ -1348,15 +1377,25 @@ export default function TasksPage() {
                           direction={sortDirection}
                           onSort={sortTasksBy}
                         />
-                        <TableHead className="hidden w-20 text-center xl:table-cell">
-                          {t("tasks.table.goalProgress")}
-                        </TableHead>
-                        <TableHead
-                          className="hidden w-32 text-center xl:table-cell"
+                        <SortableTaskHead
+                          field="goals"
+                          label={t("tasks.table.goalProgress")}
+                          activeField={sortField}
+                          direction={sortDirection}
+                          align="center"
+                          className="hidden w-20 xl:table-cell"
+                          onSort={sortTasksBy}
+                        />
+                        <SortableTaskHead
+                          field="findings"
+                          label={t("tasks.table.findings")}
+                          activeField={sortField}
+                          direction={sortDirection}
+                          align="center"
+                          className="hidden w-32 xl:table-cell"
                           title={tf("tasks.sevHeader", "严重 / 高 / 中 / 低")}
-                        >
-                          {t("tasks.table.findings")}
-                        </TableHead>
+                          onSort={sortTasksBy}
+                        />
                         <TableHead className="w-24 text-center" title={tf("shell.runningWorkers", "运行中 Worker")}>
                           Worker
                         </TableHead>
@@ -1447,14 +1486,16 @@ function SortableTaskHead({
   direction,
   align = "left",
   className,
+  title,
   onSort,
 }: {
   field: TaskSortField;
   label: string;
   activeField: TaskSortField;
   direction: SortDirection;
-  align?: "left" | "right";
+  align?: "left" | "right" | "center";
   className?: string;
+  title?: string;
   onSort: (field: TaskSortField) => void;
 }) {
   const active = activeField === field;
@@ -1469,12 +1510,13 @@ function SortableTaskHead({
     });
 
   return (
-    <TableHead className={className} aria-sort={ariaSort}>
+    <TableHead className={className} aria-sort={ariaSort} title={title}>
       <button
         type="button"
         className={cn(
           "group/sort inline-flex h-full w-full items-center gap-1 outline-none focus-visible:underline",
           align === "right" && "justify-end",
+          align === "center" && "justify-center",
         )}
         aria-label={actionLabel}
         onClick={() => onSort(field)}
