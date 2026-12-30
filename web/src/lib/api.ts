@@ -270,6 +270,11 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new Error(tfNow("common.unauthorized", "未授权"));
   }
+  // 304 必须先于 !r.ok 处理：fetch 规范里 304 的 Response.ok 为 false。否则
+  // ETag 命中时会被当成失败抛出「GET /settings: 304」，缓存复用分支永远走不到。
+  if (cacheable && r.status === 304 && cached) {
+    return JSON.parse(cached.text) as T;
+  }
   if (!r.ok) {
     const fallback = `${init?.method ?? "GET"} ${path}: ${r.status}`;
     let message = fallback;
@@ -285,9 +290,6 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
     // 前者的正确反应是**停止**对它的轮询，后者的正确反应是继续重试。原来只有
     // 一句 message，两者无法区分，页面只能对 404 也一直轮询下去。
     throw Object.assign(new Error(message), { status: r.status });
-  }
-  if (cacheable && r.status === 304 && cached) {
-    return JSON.parse(cached.text) as T;
   }
   // 成功路径捕获 ETag（批次 A-2）。
   if (cacheable) {
